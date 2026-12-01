@@ -32,14 +32,21 @@ import { formatBDT } from '../utils/accounting';
 import { downloadExcelReport, downloadPdfReport } from '../utils/exporters';
 import { CalculatorTransferPayload } from './QuickCalculatorModal';
 import { SpreadsheetSkeleton, TableSkeleton } from './Skeleton';
+import { AllBoqsView } from './AllBoqsView';
+import { ArchitecturalBoqBuilder } from './ArchitecturalBoqBuilder';
+
+export { AllBoqsView };
 
 export interface EditableBoqRow {
   localId: string;
+  isSection?: boolean;
   slNumber: number;
   itemCode: string;
   workCategory: string;
   location: string;
   description: string;
+  itemDescription?: string;
+  materialSpec?: string;
   calcMethod: CalcMethod;
   lengthInput: string;
   widthHeightInput: string;
@@ -75,100 +82,6 @@ interface BoqEditorViewProps {
   onCloseNewModal?: (fallbackBoqId?: string) => void;
 }
 
-export const AllBoqsView: React.FC<{ onOpenBoq: (id: string) => void; onCreateNew: () => void }> = ({
-  onOpenBoq: _onOpenBoq,
-  onCreateNew: _onCreateNew,
-}) => {
-  const [boqs, setBoqs] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    apiFetch('/api/boqs')
-      .then(setBoqs)
-      .finally(() => setLoading(false));
-  }, []);
-
-  return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800">
-        <div>
-          <h1 className="font-display text-xl font-bold text-[#0F172A] dark:text-white">All Bills of Quantities (BOQ)</h1>
-          <p className="text-xs text-slate-500 mt-0.5">Select any BOQ to open the Bangladeshi feet-inch spreadsheet editor or compare revisions.</p>
-        </div>
-        <Link
-          to="/boqs/new"
-          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#2563EB] hover:bg-blue-700 text-white text-xs font-semibold"
-        >
-          <Plus className="w-4 h-4" />
-          <span>Create New BOQ</span>
-        </Link>
-      </div>
-
-      <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-x-auto">
-        {loading ? (
-          <TableSkeleton rows={6} cols={8} />
-        ) : boqs.length === 0 ? (
-          <div className="p-8 text-center text-xs text-slate-500">No BOQs created yet.</div>
-        ) : (
-          <table className="w-full text-left border-collapse text-xs">
-            <thead>
-              <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60">
-                <th className="py-3 px-4 font-semibold">BOQ Code</th>
-                <th className="py-3 px-4 font-semibold">Title</th>
-                <th className="py-3 px-4 font-semibold">Project</th>
-                <th className="py-3 px-4 font-semibold">Active Version</th>
-                <th className="py-3 px-4 font-semibold">Status</th>
-                <th className="py-3 px-4 font-semibold text-right">Est. Cost</th>
-                <th className="py-3 px-4 font-semibold text-right">Selling Total</th>
-                <th className="py-3 px-4 font-semibold text-right">Est. Profit</th>
-                <th className="py-3 px-4 font-semibold text-right">Action</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {boqs.map((b) => (
-                <tr key={b.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
-                  <td className="py-3 px-4 font-mono font-semibold text-[#2563EB]">
-                    <Link to={`/boqs/${b.id}`} className="hover:underline">
-                      {b.boqCode}
-                    </Link>
-                  </td>
-                  <td className="py-3 px-4 font-medium">
-                    <Link to={`/boqs/${b.id}`} className="hover:text-[#2563EB] hover:underline">
-                      {b.title}
-                    </Link>
-                  </td>
-                  <td className="py-3 px-4 text-slate-600 dark:text-slate-300">
-                    {b.projectId ? (
-                      <Link to={`/projects/${b.projectId}`} className="hover:text-[#2563EB] hover:underline">
-                        {b.projectName}
-                      </Link>
-                    ) : (
-                      b.projectName
-                    )}
-                  </td>
-                  <td className="py-3 px-4 font-mono">{b.activeVersionLabel}</td>
-                  <td className="py-3 px-4">{b.status}</td>
-                  <td className="py-3 px-4 text-right font-mono tabular-nums">{formatBDT(b.totalCost)}</td>
-                  <td className="py-3 px-4 text-right font-mono font-semibold tabular-nums">{formatBDT(b.totalAmount)}</td>
-                  <td className="py-3 px-4 text-right font-mono text-[#10B981] tabular-nums">{formatBDT(b.totalProfit)}</td>
-                  <td className="py-3 px-4 text-right">
-                    <Link
-                      to={`/boqs/${b.id}`}
-                      className="inline-block px-3 py-1.5 rounded-md bg-[#0F172A] dark:bg-[#2563EB] text-white text-xs font-medium hover:opacity-90"
-                    >
-                      Open Sheet
-                    </Link>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </div>
-    </div>
-  );
-};
-
 export const BoqEditorView: React.FC<BoqEditorViewProps> = ({
   companyName,
   initialBoqId,
@@ -181,6 +94,7 @@ export const BoqEditorView: React.FC<BoqEditorViewProps> = ({
   onSelectBoqId,
   onCloseNewModal,
 }) => {
+  const [editorMode, setEditorMode] = useState<'proposal' | 'engineering'>('proposal');
   const [boqList, setBoqList] = useState<any[]>([]);
   const [projectsList, setProjectsList] = useState<any[]>([]);
   const [categories, setCategories] = useState<any[]>([]);
@@ -282,12 +196,15 @@ export const BoqEditorView: React.FC<BoqEditorViewProps> = ({
       setMeasurementMode((detail.header?.measurementMode || 'shorthand') as MeasurementMode);
       const mapped: EditableBoqRow[] = (detail.items || []).map((it: any, idx: number) => ({
         localId: it.id || `row-${idx}`,
+        isSection: Boolean(it.isSection),
         slNumber: idx + 1,
         itemCode: it.itemCode,
         workCategory: it.workCategory,
         location: it.location,
         description: it.description,
-        calcMethod: it.calcMethod as CalcMethod,
+        itemDescription: it.itemDescription || '',
+        materialSpec: it.materialSpec || '',
+        calcMethod: (it.calcMethod === 'section' ? 'face_area' : it.calcMethod) as CalcMethod,
         lengthInput: it.lengthInput || '0',
         widthHeightInput: it.widthHeightInput || '0',
         depthInput: it.depthInput || '0',
@@ -331,18 +248,28 @@ export const BoqEditorView: React.FC<BoqEditorViewProps> = ({
   };
 
   useEffect(() => {
-    loadList();
-  }, []);
+    if (openNewModal) {
+      setEditorMode('proposal');
+      setSelectedBoqId('');
+    } else if (initialBoqId) {
+      setSelectedBoqId(initialBoqId);
+    } else {
+      setEditorMode('proposal');
+      setSelectedBoqId('');
+    }
+  }, [initialBoqId, openNewModal, createKey]);
 
   useEffect(() => {
-    if (initialBoqId) setSelectedBoqId(initialBoqId);
-  }, [initialBoqId]);
-
-  useEffect(() => {
-    if (selectedBoqId) {
+    if (editorMode === 'engineering' && selectedBoqId) {
       loadBoqDetail(selectedBoqId, initialBoqId === selectedBoqId ? initialVersionId : undefined);
     }
-  }, [selectedBoqId, initialVersionId]);
+  }, [editorMode, selectedBoqId, initialVersionId]);
+
+  useEffect(() => {
+    if (editorMode === 'engineering') {
+      loadList();
+    }
+  }, [editorMode]);
 
   // Receive measurement transfer from Quick Calculator
   useEffect(() => {
@@ -820,6 +747,22 @@ export const BoqEditorView: React.FC<BoqEditorViewProps> = ({
     return Array.from(map.entries()).map(([name, vals]) => ({ name, ...vals }));
   }, [calculatedRows, groupBy]);
 
+  if (editorMode === 'proposal' || openNewModal || !initialBoqId) {
+    return (
+      <ArchitecturalBoqBuilder
+        boqId={openNewModal ? undefined : initialBoqId}
+        initialProjectId={initialProjectId}
+        companyName={companyName}
+        pendingCalcTransfer={pendingCalcTransfer}
+        onClearTransfer={onClearTransfer}
+        onSwitchToEngineering={(id) => {
+          setSelectedBoqId(id);
+          setEditorMode('engineering');
+        }}
+      />
+    );
+  }
+
   if (loadingDetail && !boqDetail) {
     return <SpreadsheetSkeleton />;
   }
@@ -830,6 +773,13 @@ export const BoqEditorView: React.FC<BoqEditorViewProps> = ({
       <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setEditorMode('proposal')}
+              className="px-3 py-2 text-xs font-semibold rounded-lg bg-[#00684a] text-white hover:bg-[#005239]"
+            >
+              &larr; Proposal Builder View
+            </button>
             <select
               aria-label="Select BOQ"
               value={selectedBoqId}

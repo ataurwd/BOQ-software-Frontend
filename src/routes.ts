@@ -204,7 +204,7 @@ export function resolveLocation(pathname: string, search: string): ResolvedLocat
       isNew: false,
     };
   }
-  if (cleanPath === '/boqs/new') {
+  if (cleanPath === '/boqs/new' || cleanPath === '/create-boq') {
     return { activePage: 'create_boq', isNew: true };
   }
   const boqMatch = matchPath('/boqs/:boqId', cleanPath);

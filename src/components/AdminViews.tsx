@@ -472,6 +472,46 @@ export const SettingsView: React.FC<{ onUpdated?: () => void }> = ({ onUpdated }
               />
             </div>
           </div>
+          <div>
+            <label className="block font-medium mb-1">Company Brand Logo (Proposal Header &amp; Watermark)</label>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="text"
+                value={company.logoUrl || ''}
+                onChange={(e) => setCompany({ ...company, logoUrl: e.target.value })}
+                placeholder="https://... or upload PNG/SVG below"
+                className="flex-1 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+              />
+              <label className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-semibold cursor-pointer hover:border-[#00684a]">
+                <span>Upload Logo</span>
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/svg+xml,image/webp"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    const reader = new FileReader();
+                    reader.onload = () => {
+                      if (typeof reader.result === 'string') {
+                        setCompany((prev: any) => ({ ...prev, logoUrl: reader.result }));
+                      }
+                    };
+                    reader.readAsDataURL(file);
+                  }}
+                />
+              </label>
+            </div>
+            {company.logoUrl && (
+              <div className="mt-2 p-2.5 rounded-lg border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 inline-block">
+                <img
+                  src={company.logoUrl}
+                  alt="Company Logo Preview"
+                  className="max-h-14 max-w-[200px] object-contain"
+                />
+              </div>
+            )}
+          </div>
         </div>
 
         <div className="bg-white dark:bg-slate-900 p-5 rounded-xl border border-slate-200 dark:border-slate-800 space-y-3">
@@ -575,9 +615,27 @@ export const SettingsView: React.FC<{ onUpdated?: () => void }> = ({ onUpdated }
             </div>
           </div>
           <div>
+            <label className="block font-medium mb-1">Default Introductory / Cover Letter (BOQ Page 1)</label>
+            <textarea
+              rows={3}
+              value={settings.defaultIntro || ''}
+              onChange={(e) => setSettings({ ...settings, defaultIntro: e.target.value })}
+              className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+            />
+          </div>
+          <div>
+            <label className="block font-medium mb-1">Default Mode Of Payment Milestones (BOQ Page 3)</label>
+            <textarea
+              rows={3}
+              value={settings.defaultPayment || ''}
+              onChange={(e) => setSettings({ ...settings, defaultPayment: e.target.value })}
+              className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+            />
+          </div>
+          <div>
             <label className="block font-medium mb-1">Default Quotation Terms &amp; Conditions</label>
             <textarea
-              rows={2}
+              rows={4}
               value={settings.termsAndConditions || ''}
               onChange={(e) => setSettings({ ...settings, termsAndConditions: e.target.value })}
               className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"

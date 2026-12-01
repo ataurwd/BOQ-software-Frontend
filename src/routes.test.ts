@@ -22,6 +22,7 @@ test('resolveLocation resolves Quick Create, detail params, and pages cleanly', 
     isNew: false,
   });
   assert.deepEqual(resolveLocation('/boqs/new', ''), { activePage: 'create_boq', isNew: true });
+  assert.deepEqual(resolveLocation('/create-boq', ''), { activePage: 'create_boq', isNew: true });
   assert.deepEqual(resolveLocation('/boqs/b-99', ''), {
     activePage: 'create_boq',
     boqId: 'b-99',
