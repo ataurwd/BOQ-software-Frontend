@@ -4,6 +4,7 @@ import { Printer, Download, FileSpreadsheet, Lock, Eye } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { formatBDT } from '../utils/accounting';
 import { downloadExcelReport, downloadPdfReport } from '../utils/exporters';
+import { TableSkeleton } from './Skeleton';
 
 interface ReportMeta {
   id: string;
@@ -515,7 +516,7 @@ export const ReportsView: React.FC<{ company: any; permissions: string[] }> = ({
           </div>
 
           {loading ? (
-            <div className="py-12 text-center text-xs text-slate-500">Preparing report dataset...</div>
+            <TableSkeleton rows={8} cols={5} />
           ) : (
             <>
               <table className="w-full text-left border-collapse text-xs">

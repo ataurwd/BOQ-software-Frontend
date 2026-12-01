@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-do
 import { Plus, History, Edit3, Trash2 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { formatBDT } from '../utils/accounting';
+import { TableSkeleton } from './Skeleton';
 
 interface MaterialsLibraryViewProps {
   mode: 'materials' | 'rates';
@@ -18,6 +19,7 @@ export const MaterialsLibraryView: React.FC<MaterialsLibraryViewProps> = ({ mode
   const [categories, setCategories] = useState<any[]>([]);
   const [suppliers, setSuppliers] = useState<any[]>([]);
   const [recipes, setRecipes] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<'materials' | 'categories' | 'recipes'>(
     (searchParams.get('tab') as any) || 'materials'
   );
@@ -112,6 +114,7 @@ export const MaterialsLibraryView: React.FC<MaterialsLibraryViewProps> = ({ mode
 
   const loadData = async () => {
     setError('');
+    setLoading(true);
     try {
       const [mRows, cRows, sRows, rRows] = await Promise.all([
         apiFetch('/api/materials'),
@@ -141,6 +144,8 @@ export const MaterialsLibraryView: React.FC<MaterialsLibraryViewProps> = ({ mode
       }));
     } catch (err: any) {
       setError(err.message || 'Failed to load material library');
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -314,6 +319,9 @@ export const MaterialsLibraryView: React.FC<MaterialsLibraryViewProps> = ({ mode
             />
           </div>
           <div className="overflow-x-auto">
+            {loading ? (
+              <TableSkeleton rows={8} cols={8} />
+            ) : (
             <table className="w-full text-left border-collapse text-xs">
               <thead>
                 <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60">
@@ -382,6 +390,7 @@ export const MaterialsLibraryView: React.FC<MaterialsLibraryViewProps> = ({ mode
                 ))}
               </tbody>
             </table>
+            )}
           </div>
         </div>
       ) : tab === 'categories' ? (

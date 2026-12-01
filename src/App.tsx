@@ -51,6 +51,7 @@ import { buildRoute, resolveLocation } from './routes';
 import { Lang, t } from './utils/i18n';
 import { hasPermission } from './utils/rbac';
 import { BoqWizLogo } from './components/BoqWizLogo';
+import { WorkspaceShellSkeleton } from './components/Skeleton';
 import { AuthScreen } from './components/AuthScreen';
 import { QuickCalculatorModal, CalculatorTransferPayload } from './components/QuickCalculatorModal';
 import { DashboardView } from './components/DashboardView';
@@ -316,14 +317,7 @@ export default function App() {
   }, [visibleNavItems]);
 
   if (sessionLoading) {
-    return (
-      <div className="min-h-screen bg-[#F8FAFC] dark:bg-[#0B1120] flex items-center justify-center">
-        <div className="flex flex-col items-center gap-3">
-          <BoqWizLogo size={42} />
-          <p className="text-xs text-slate-500">Loading BOQ WIZ workspace...</p>
-        </div>
-      </div>
-    );
+    return <WorkspaceShellSkeleton />;
   }
 
   if (!user) {

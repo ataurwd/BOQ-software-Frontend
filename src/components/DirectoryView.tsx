@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Plus } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { formatBDT } from '../utils/accounting';
+import { TableSkeleton } from './Skeleton';
 
 interface DirectoryViewProps {
   entity: 'clients' | 'suppliers' | 'contractors';
@@ -29,6 +30,7 @@ export const DirectoryView: React.FC<DirectoryViewProps> = ({ entity, openCreate
   const location = useLocation();
   const navigate = useNavigate();
   const [rows, setRows] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
   const [showAdd, setShowAdd] = useState(Boolean(openCreate));
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -42,11 +44,14 @@ export const DirectoryView: React.FC<DirectoryViewProps> = ({ entity, openCreate
 
   const loadRows = async () => {
     setError('');
+    setLoading(true);
     try {
       const data = await apiFetch(`/api/${entity}`);
       setRows(data);
     } catch (err: any) {
       setError(err.message || `Failed to load ${entity}`);
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -178,6 +183,9 @@ export const DirectoryView: React.FC<DirectoryViewProps> = ({ entity, openCreate
         </div>
       )}
 
+      {loading ? (
+        <TableSkeleton rows={6} cols={entity === 'clients' ? 6 : 8} />
+      ) : (
       <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-x-auto">
         <table className="w-full text-left border-collapse text-xs">
           <thead>
@@ -242,6 +250,7 @@ export const DirectoryView: React.FC<DirectoryViewProps> = ({ entity, openCreate
           </tbody>
         </table>
       </div>
+      )}
 
       {showAdd && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">

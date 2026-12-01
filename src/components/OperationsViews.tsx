@@ -20,6 +20,7 @@ import {
 import { apiFetch } from '../lib/api';
 import { buildRoute } from '../routes';
 import { formatBDT } from '../utils/accounting';
+import { CardGridSkeleton, TableSkeleton } from './Skeleton';
 
 /* -------------------------------------------------------------------------- */
 /* 1. RECENTS (QUICK RESUME)                                                  */
@@ -73,7 +74,7 @@ export const RecentsView: React.FC<{ onNavigate?: (page: string, params?: any) =
 
       <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800">
         {loading ? (
-          <div className="p-8 text-center text-xs text-slate-500">Loading recent items...</div>
+          <TableSkeleton rows={5} cols={3} />
         ) : items.length === 0 ? (
           <div className="p-8 text-center text-xs text-slate-500 space-y-2">
             <div>No recent BOQs or projects recorded yet.</div>
@@ -185,7 +186,7 @@ export const NotificationsView: React.FC<{ onNavigate?: (page: string, params?: 
 
       <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800">
         {loading ? (
-          <div className="p-8 text-center text-xs text-slate-500">Loading alerts...</div>
+          <TableSkeleton rows={5} cols={3} />
         ) : visible.length === 0 ? (
           <div className="p-8 text-center text-xs text-slate-500">
             {filter === 'unread' ? 'All notifications are caught up.' : 'No notifications found.'}
@@ -281,13 +282,18 @@ export const SiteMeasurementsView: React.FC<{ openCreate?: boolean; createKey?: 
   });
   const [calcResult, setCalcResult] = useState<any>(null);
   const [calcError, setCalcError] = useState('');
+  const [loading, setLoading] = useState(true);
 
   const loadData = async () => {
-    const res = await apiFetch('/api/measurements');
-    setProjects(res.projects || []);
-    setRooms(res.rooms || []);
-    if (!roomForm.projectId && res.projects?.length > 0) {
-      setRoomForm((f) => ({ ...f, projectId: res.projects[0].id }));
+    try {
+      const res = await apiFetch('/api/measurements');
+      setProjects(res.projects || []);
+      setRooms(res.rooms || []);
+      if (!roomForm.projectId && res.projects?.length > 0) {
+        setRoomForm((f) => ({ ...f, projectId: res.projects[0].id }));
+      }
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -590,6 +596,11 @@ export const SiteMeasurementsView: React.FC<{ openCreate?: boolean; createKey?: 
             </select>
           </div>
           <div className="overflow-x-auto">
+            {loading ? (
+              <div className="p-4">
+                <TableSkeleton rows={6} cols={5} />
+              </div>
+            ) : (
             <table className="w-full text-left border-collapse text-xs">
               <thead>
                 <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60">
@@ -621,6 +632,7 @@ export const SiteMeasurementsView: React.FC<{ openCreate?: boolean; createKey?: 
                 })}
               </tbody>
             </table>
+            )}
           </div>
         </div>
       </div>
@@ -639,6 +651,7 @@ export const BoqTemplatesView: React.FC<{
   const [templates, setTemplates] = useState<any[]>([]);
   const [boqs, setBoqs] = useState<any[]>([]);
   const [projectTypes, setProjectTypes] = useState<string[]>([]);
+  const [loading, setLoading] = useState(true);
   const [targetBoqId, setTargetBoqId] = useState('');
   const [showAdd, setShowAdd] = useState(Boolean(openCreate));
   const [msg, setMsg] = useState('');
@@ -669,24 +682,28 @@ export const BoqTemplatesView: React.FC<{
   });
 
   const loadData = async () => {
-    const [tRows, bRows, lookupRes, catRows] = await Promise.all([
-      apiFetch('/api/boq-templates'),
-      apiFetch('/api/boqs'),
-      apiFetch('/api/lookups').catch(() => ({ projectTypes: [] })),
-      apiFetch('/api/categories').catch(() => []),
-    ]);
-    setTemplates(tRows);
-    setBoqs(bRows);
-    const pTypes: string[] = lookupRes?.projectTypes || [];
-    setProjectTypes(pTypes);
-    if (!targetBoqId && bRows.length > 0) setTargetBoqId(bRows[0].id);
-    setForm((f) => ({
-      ...f,
-      projectType: f.projectType || pTypes[0] || '',
-      items: f.items.map((it, i) =>
-        i === 0 && !it.workCategory && catRows?.length > 0 ? { ...it, workCategory: catRows[0].name } : it
-      ),
-    }));
+    try {
+      const [tRows, bRows, lookupRes, catRows] = await Promise.all([
+        apiFetch('/api/boq-templates'),
+        apiFetch('/api/boqs'),
+        apiFetch('/api/lookups').catch(() => ({ projectTypes: [] })),
+        apiFetch('/api/categories').catch(() => []),
+      ]);
+      setTemplates(tRows);
+      setBoqs(bRows);
+      const pTypes: string[] = lookupRes?.projectTypes || [];
+      setProjectTypes(pTypes);
+      if (!targetBoqId && bRows.length > 0) setTargetBoqId(bRows[0].id);
+      setForm((f) => ({
+        ...f,
+        projectType: f.projectType || pTypes[0] || '',
+        items: f.items.map((it, i) =>
+          i === 0 && !it.workCategory && catRows?.length > 0 ? { ...it, workCategory: catRows[0].name } : it
+        ),
+      }));
+    } finally {
+      setLoading(false);
+    }
   };
 
   useEffect(() => {
@@ -978,6 +995,9 @@ export const BoqTemplatesView: React.FC<{
         </form>
       )}
 
+      {loading ? (
+        <CardGridSkeleton cards={4} />
+      ) : (
       <div className="grid md:grid-cols-2 gap-4">
         {templates.map((tpl) => (
           <div
@@ -1020,6 +1040,7 @@ export const BoqTemplatesView: React.FC<{
           </div>
         ))}
       </div>
+      )}
     </div>
   );
 };
@@ -1032,6 +1053,7 @@ export const VariationsView: React.FC<{ openCreate?: boolean; createKey?: string
   const [projects, setProjects] = useState<any[]>([]);
   const [showAdd, setShowAdd] = useState(Boolean(openCreate));
   const [err, setErr] = useState('');
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     if (openCreate) setShowAdd(true);
@@ -1047,13 +1069,17 @@ export const VariationsView: React.FC<{ openCreate?: boolean; createKey?: string
   });
 
   const loadData = async () => {
-    const [vRows, pRows] = await Promise.all([
-      apiFetch('/api/variations'),
-      apiFetch('/api/projects'),
-    ]);
-    setVariations(vRows);
-    setProjects(pRows);
-    if (!form.projectId && pRows.length > 0) setForm((f) => ({ ...f, projectId: pRows[0].id }));
+    try {
+      const [vRows, pRows] = await Promise.all([
+        apiFetch('/api/variations'),
+        apiFetch('/api/projects'),
+      ]);
+      setVariations(vRows);
+      setProjects(pRows);
+      if (!form.projectId && pRows.length > 0) setForm((f) => ({ ...f, projectId: pRows[0].id }));
+    } finally {
+      setLoading(false);
+    }
   };
 
   useEffect(() => {
@@ -1182,11 +1208,14 @@ export const VariationsView: React.FC<{ openCreate?: boolean; createKey?: string
         </form>
       )}
 
-      <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-x-auto">
-        <table className="w-full text-left border-collapse text-xs">
-          <thead>
-            <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60">
-              <th className="py-3 px-4 font-semibold">VO #</th>
+      {loading ? (
+        <TableSkeleton rows={6} cols={8} />
+      ) : (
+        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-x-auto">
+          <table className="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60">
+                <th className="py-3 px-4 font-semibold">VO #</th>
               <th className="py-3 px-4 font-semibold">Project</th>
               <th className="py-3 px-4 font-semibold">Title &amp; Reason</th>
               <th className="py-3 px-4 font-semibold">Type</th>
@@ -1263,6 +1292,7 @@ export const VariationsView: React.FC<{ openCreate?: boolean; createKey?: string
           </tbody>
         </table>
       </div>
+      )}
     </div>
   );
 };
@@ -1276,6 +1306,7 @@ export const PurchaseOrdersView: React.FC<{ openCreate?: boolean; createKey?: st
   const [suppliers, setSuppliers] = useState<any[]>([]);
   const [showAdd, setShowAdd] = useState(Boolean(openCreate));
   const [poErr, setPoErr] = useState('');
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     if (openCreate) setShowAdd(true);
@@ -1290,16 +1321,20 @@ export const PurchaseOrdersView: React.FC<{ openCreate?: boolean; createKey?: st
   });
 
   const loadData = async () => {
-    const [poRows, pRows, sRows] = await Promise.all([
-      apiFetch('/api/purchase-orders'),
-      apiFetch('/api/projects'),
-      apiFetch('/api/suppliers'),
-    ]);
-    setPos(poRows);
-    setProjects(pRows);
-    setSuppliers(sRows);
-    if (!form.projectId && pRows.length > 0) setForm((f) => ({ ...f, projectId: pRows[0].id }));
-    if (!form.supplierId && sRows.length > 0) setForm((f) => ({ ...f, supplierId: sRows[0].id }));
+    try {
+      const [poRows, pRows, sRows] = await Promise.all([
+        apiFetch('/api/purchase-orders'),
+        apiFetch('/api/projects'),
+        apiFetch('/api/suppliers'),
+      ]);
+      setPos(poRows);
+      setProjects(pRows);
+      setSuppliers(sRows);
+      if (!form.projectId && pRows.length > 0) setForm((f) => ({ ...f, projectId: pRows[0].id }));
+      if (!form.supplierId && sRows.length > 0) setForm((f) => ({ ...f, supplierId: sRows[0].id }));
+    } finally {
+      setLoading(false);
+    }
   };
 
   useEffect(() => {
@@ -1494,11 +1529,14 @@ export const PurchaseOrdersView: React.FC<{ openCreate?: boolean; createKey?: st
         </form>
       )}
 
-      <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-x-auto">
-        <table className="w-full text-left border-collapse text-xs">
-          <thead>
-            <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60">
-              <th className="py-3 px-4 font-semibold">PO #</th>
+      {loading ? (
+        <TableSkeleton rows={6} cols={7} />
+      ) : (
+        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-x-auto">
+          <table className="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60">
+                <th className="py-3 px-4 font-semibold">PO #</th>
               <th className="py-3 px-4 font-semibold">Project</th>
               <th className="py-3 px-4 font-semibold">Supplier</th>
               <th className="py-3 px-4 font-semibold">PO Date</th>
@@ -1545,6 +1583,7 @@ export const PurchaseOrdersView: React.FC<{ openCreate?: boolean; createKey?: st
           </tbody>
         </table>
       </div>
+      )}
     </div>
   );
 };
@@ -1557,6 +1596,7 @@ export const DocumentsView: React.FC<{ openCreate?: boolean; createKey?: string 
   const [projects, setProjects] = useState<any[]>([]);
   const [showAdd, setShowAdd] = useState(Boolean(openCreate));
   const [docErr, setDocErr] = useState('');
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     if (openCreate) setShowAdd(true);
@@ -1572,13 +1612,17 @@ export const DocumentsView: React.FC<{ openCreate?: boolean; createKey?: string 
   });
 
   const loadData = async () => {
-    const [dRows, pRows] = await Promise.all([
-      apiFetch('/api/documents'),
-      apiFetch('/api/projects'),
-    ]);
-    setDocs(dRows);
-    setProjects(pRows);
-    if (!form.projectId && pRows.length > 0) setForm((f) => ({ ...f, projectId: pRows[0].id }));
+    try {
+      const [dRows, pRows] = await Promise.all([
+        apiFetch('/api/documents'),
+        apiFetch('/api/projects'),
+      ]);
+      setDocs(dRows);
+      setProjects(pRows);
+      if (!form.projectId && pRows.length > 0) setForm((f) => ({ ...f, projectId: pRows[0].id }));
+    } finally {
+      setLoading(false);
+    }
   };
 
   useEffect(() => {
@@ -1696,13 +1740,16 @@ export const DocumentsView: React.FC<{ openCreate?: boolean; createKey?: string 
         </form>
       )}
 
-      <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-x-auto">
-        <table className="w-full text-left border-collapse text-xs">
-          <thead>
-            <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60">
-              <th className="py-3 px-4 font-semibold">Project</th>
-              <th className="py-3 px-4 font-semibold">Type</th>
-              <th className="py-3 px-4 font-semibold">Title &amp; File</th>
+      {loading ? (
+        <TableSkeleton rows={6} cols={5} />
+      ) : (
+        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-x-auto">
+          <table className="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60">
+                <th className="py-3 px-4 font-semibold">Project</th>
+                <th className="py-3 px-4 font-semibold">Type</th>
+                <th className="py-3 px-4 font-semibold">Title &amp; File</th>
               <th className="py-3 px-4 font-semibold">Notes</th>
               <th className="py-3 px-4 font-semibold text-right">Logged</th>
             </tr>
@@ -1739,6 +1786,7 @@ export const DocumentsView: React.FC<{ openCreate?: boolean; createKey?: string 
           </tbody>
         </table>
       </div>
+      )}
     </div>
   );
 };

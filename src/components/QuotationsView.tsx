@@ -5,6 +5,7 @@ import { apiFetch } from '../lib/api';
 import { formatBDT } from '../utils/accounting';
 import { downloadExcelReport, downloadPdfReport } from '../utils/exporters';
 import { BoqWizLogo } from './BoqWizLogo';
+import { DocumentSplitSkeleton } from './Skeleton';
 
 interface QuotationsViewProps {
   company: any;
@@ -29,6 +30,7 @@ export const QuotationsView: React.FC<QuotationsViewProps> = ({
   const navigate = useNavigate();
   const [quotations, setQuotations] = useState<any[]>([]);
   const [boqs, setBoqs] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<any>(null);
   const [showCreate, setShowCreate] = useState(Boolean(openCreate));
   const [workflowMsg, setWorkflowMsg] = useState('');
@@ -71,42 +73,47 @@ export const QuotationsView: React.FC<QuotationsViewProps> = ({
   };
 
   const loadData = async () => {
-    const [qRows, bRows, settingsRes] = await Promise.all([
-      apiFetch('/api/quotations'),
-      apiFetch('/api/boqs'),
-      apiFetch('/api/settings').catch(() => null),
-    ]);
-    setQuotations(qRows);
-    setBoqs(bRows);
-    if (initialQuotationId) {
-      const target = qRows.find((q: any) => q.id === initialQuotationId);
-      if (target) setSelected(target);
-    } else if (!selected && qRows.length > 0) {
-      setSelected(qRows[0]);
+    setLoading(true);
+    try {
+      const [qRows, bRows, settingsRes] = await Promise.all([
+        apiFetch('/api/quotations'),
+        apiFetch('/api/boqs'),
+        apiFetch('/api/settings').catch(() => null),
+      ]);
+      setQuotations(qRows);
+      setBoqs(bRows);
+      if (initialQuotationId) {
+        const target = qRows.find((q: any) => q.id === initialQuotationId);
+        if (target) setSelected(target);
+      } else if (!selected && qRows.length > 0) {
+        setSelected(qRows[0]);
+      }
+      const dbSettings = settingsRes?.settings;
+      const preferred =
+        bRows.length > 0 && (!form.boqId || initialProjectId)
+          ? (initialProjectId ? bRows.find((b: any) => b.projectId === initialProjectId) : null) || bRows[0]
+          : null;
+      setForm((f) => ({
+        ...f,
+        ...(preferred
+          ? {
+              boqId: preferred.id,
+              boqVersionId: preferred.activeVersionId || preferred.versions?.[0]?.id || '',
+            }
+          : {}),
+        ...(dbSettings
+          ? {
+              taxRate: f.taxRate === '0' ? String(dbSettings.defaultTaxRate ?? '0') : f.taxRate,
+              taxInclusive: f.taxInclusive || Boolean(dbSettings.taxInclusive),
+              terms: f.terms || String(dbSettings.termsAndConditions || ''),
+              warranty: f.warranty || String(dbSettings.warrantyText || ''),
+              exclusions: f.exclusions || String(dbSettings.exclusionsText || ''),
+            }
+          : {}),
+      }));
+    } finally {
+      setLoading(false);
     }
-    const dbSettings = settingsRes?.settings;
-    const preferred =
-      bRows.length > 0 && (!form.boqId || initialProjectId)
-        ? (initialProjectId ? bRows.find((b: any) => b.projectId === initialProjectId) : null) || bRows[0]
-        : null;
-    setForm((f) => ({
-      ...f,
-      ...(preferred
-        ? {
-            boqId: preferred.id,
-            boqVersionId: preferred.activeVersionId || preferred.versions?.[0]?.id || '',
-          }
-        : {}),
-      ...(dbSettings
-        ? {
-            taxRate: f.taxRate === '0' ? String(dbSettings.defaultTaxRate ?? '0') : f.taxRate,
-            taxInclusive: f.taxInclusive || Boolean(dbSettings.taxInclusive),
-            terms: f.terms || String(dbSettings.termsAndConditions || ''),
-            warranty: f.warranty || String(dbSettings.warrantyText || ''),
-            exclusions: f.exclusions || String(dbSettings.exclusionsText || ''),
-          }
-        : {}),
-    }));
   };
 
   useEffect(() => {
@@ -254,6 +261,9 @@ export const QuotationsView: React.FC<QuotationsViewProps> = ({
         </button>
       </div>
 
+      {loading && quotations.length === 0 ? (
+        <DocumentSplitSkeleton />
+      ) : (
       <div className="grid lg:grid-cols-12 gap-5">
         {/* Left List */}
         <div className="no-print lg:col-span-4 space-y-2.5">
@@ -568,6 +578,7 @@ export const QuotationsView: React.FC<QuotationsViewProps> = ({
           )}
         </div>
       </div>
+      )}
 
       {/* Generate Quotation Modal */}
       {showCreate && (

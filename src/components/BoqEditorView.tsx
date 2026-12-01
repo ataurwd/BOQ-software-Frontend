@@ -31,6 +31,7 @@ import {
 import { formatBDT } from '../utils/accounting';
 import { downloadExcelReport, downloadPdfReport } from '../utils/exporters';
 import { CalculatorTransferPayload } from './QuickCalculatorModal';
+import { SpreadsheetSkeleton, TableSkeleton } from './Skeleton';
 
 export interface EditableBoqRow {
   localId: string;
@@ -105,7 +106,7 @@ export const AllBoqsView: React.FC<{ onOpenBoq: (id: string) => void; onCreateNe
 
       <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-x-auto">
         {loading ? (
-          <div className="p-8 text-center text-xs text-slate-500">Loading BOQ schedules...</div>
+          <TableSkeleton rows={6} cols={8} />
         ) : boqs.length === 0 ? (
           <div className="p-8 text-center text-xs text-slate-500">No BOQs created yet.</div>
         ) : (
@@ -193,6 +194,7 @@ export const BoqEditorView: React.FC<BoqEditorViewProps> = ({
   const [undoStack, setUndoStack] = useState<EditableBoqRow[][]>([]);
   const [redoStack, setRedoStack] = useState<EditableBoqRow[][]>([]);
 
+  const [loadingDetail, setLoadingDetail] = useState(true);
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [autosaveState, setAutosaveState] = useState('');
@@ -246,74 +248,85 @@ export const BoqEditorView: React.FC<BoqEditorViewProps> = ({
   const [bomData, setBomData] = useState<{ boqCode?: string; requirements: any[] }>({ requirements: [] });
 
   const loadList = async () => {
-    const [bList, pList, cList] = await Promise.all([
-      apiFetch('/api/boqs'),
-      apiFetch('/api/projects'),
-      apiFetch('/api/categories'),
-    ]);
-    setBoqList(bList);
-    setProjectsList(pList);
-    setCategories(cList);
-    if (!selectedBoqId && bList.length > 0) {
-      setSelectedBoqId(bList[0].id);
-    }
-    if (pList.length > 0 && !newBoqProjectId) {
-      setNewBoqProjectId(pList[0].id);
+    try {
+      const [bList, pList, cList] = await Promise.all([
+        apiFetch('/api/boqs'),
+        apiFetch('/api/projects'),
+        apiFetch('/api/categories'),
+      ]);
+      setBoqList(bList);
+      setProjectsList(pList);
+      setCategories(cList);
+      if (!selectedBoqId && bList.length > 0) {
+        setSelectedBoqId(bList[0].id);
+      } else if (bList.length === 0 && !initialBoqId) {
+        setLoadingDetail(false);
+      }
+      if (pList.length > 0 && !newBoqProjectId) {
+        setNewBoqProjectId(pList[0].id);
+      }
+    } catch {
+      setLoadingDetail(false);
     }
   };
 
   const loadBoqDetail = async (id: string, versionId?: string) => {
     if (!id) return;
-    const qs = versionId ? `?versionId=${versionId}` : '';
-    const detail = await apiFetch(`/api/boqs/${id}${qs}`);
-    setBoqDetail(detail);
-    setActiveVersionId(detail.activeVersion?.id || '');
-    setExpectedVersion(detail.activeVersion?.version);
-    setMeasurementMode((detail.header?.measurementMode || 'shorthand') as MeasurementMode);
-    const mapped: EditableBoqRow[] = (detail.items || []).map((it: any, idx: number) => ({
-      localId: it.id || `row-${idx}`,
-      slNumber: idx + 1,
-      itemCode: it.itemCode,
-      workCategory: it.workCategory,
-      location: it.location,
-      description: it.description,
-      calcMethod: it.calcMethod as CalcMethod,
-      lengthInput: it.lengthInput || '0',
-      widthHeightInput: it.widthHeightInput || '0',
-      depthInput: it.depthInput || '0',
-      quantity: Number(it.quantity || 1),
-      unit: it.unit || 'SFT',
-      deductionQty: Number(it.deductionQty || 0),
-      deductionScope: (it.deductionScope === 'per_item' ? 'per_item' : 'total_line') as DeductionScope,
-      wastagePct: Number(it.wastagePct || 0),
-      costingMode: (it.costingMode === 'all_inclusive' ? 'all_inclusive' : 'detailed') as CostingMode,
-      allInclusiveRate: Number(it.allInclusiveRate || 0),
-      materialRate: Number(it.materialRate || 0),
-      labourRate: Number(it.labourRate || 0),
-      sellingRate: Number(it.sellingRate || 0),
-      isManualOverride: Boolean(it.isManualOverride),
-      overrideReason: it.overrideReason || '',
-      manualQty: it.isManualOverride ? String(it.calculatedQty) : '',
-      customFormula: it.customFormula || '',
-      remarks: it.remarks || '',
-    }));
-    setRows(mapped);
-    setUndoStack([]);
-    setRedoStack([]);
-    setDirty(false);
-    setAutosaveState('Saved');
+    setLoadingDetail(true);
+    try {
+      const qs = versionId ? `?versionId=${versionId}` : '';
+      const detail = await apiFetch(`/api/boqs/${id}${qs}`);
+      setBoqDetail(detail);
+      setActiveVersionId(detail.activeVersion?.id || '');
+      setExpectedVersion(detail.activeVersion?.version);
+      setMeasurementMode((detail.header?.measurementMode || 'shorthand') as MeasurementMode);
+      const mapped: EditableBoqRow[] = (detail.items || []).map((it: any, idx: number) => ({
+        localId: it.id || `row-${idx}`,
+        slNumber: idx + 1,
+        itemCode: it.itemCode,
+        workCategory: it.workCategory,
+        location: it.location,
+        description: it.description,
+        calcMethod: it.calcMethod as CalcMethod,
+        lengthInput: it.lengthInput || '0',
+        widthHeightInput: it.widthHeightInput || '0',
+        depthInput: it.depthInput || '0',
+        quantity: Number(it.quantity || 1),
+        unit: it.unit || 'SFT',
+        deductionQty: Number(it.deductionQty || 0),
+        deductionScope: (it.deductionScope === 'per_item' ? 'per_item' : 'total_line') as DeductionScope,
+        wastagePct: Number(it.wastagePct || 0),
+        costingMode: (it.costingMode === 'all_inclusive' ? 'all_inclusive' : 'detailed') as CostingMode,
+        allInclusiveRate: Number(it.allInclusiveRate || 0),
+        materialRate: Number(it.materialRate || 0),
+        labourRate: Number(it.labourRate || 0),
+        sellingRate: Number(it.sellingRate || 0),
+        isManualOverride: Boolean(it.isManualOverride),
+        overrideReason: it.overrideReason || '',
+        manualQty: it.isManualOverride ? String(it.calculatedQty) : '',
+        customFormula: it.customFormula || '',
+        remarks: it.remarks || '',
+      }));
+      setRows(mapped);
+      setUndoStack([]);
+      setRedoStack([]);
+      setDirty(false);
+      setAutosaveState('Saved');
 
-    if (detail.header?.id) {
-      apiFetch('/api/recents', {
-        method: 'POST',
-        body: JSON.stringify({
-          entityType: 'BOQ',
-          entityId: detail.header.id,
-          title: `${detail.header.boqCode} · ${detail.header.title}`,
-          subtitle: detail.project?.name || '',
-          route: 'create_boq',
-        }),
-      }).catch(() => {});
+      if (detail.header?.id) {
+        apiFetch('/api/recents', {
+          method: 'POST',
+          body: JSON.stringify({
+            entityType: 'BOQ',
+            entityId: detail.header.id,
+            title: `${detail.header.boqCode} · ${detail.header.title}`,
+            subtitle: detail.project?.name || '',
+            route: 'create_boq',
+          }),
+        }).catch(() => {});
+      }
+    } finally {
+      setLoadingDetail(false);
     }
   };
 
@@ -806,6 +819,10 @@ export const BoqEditorView: React.FC<BoqEditorViewProps> = ({
     }
     return Array.from(map.entries()).map(([name, vals]) => ({ name, ...vals }));
   }, [calculatedRows, groupBy]);
+
+  if (loadingDetail && !boqDetail) {
+    return <SpreadsheetSkeleton />;
+  }
 
   return (
     <div className="space-y-4">

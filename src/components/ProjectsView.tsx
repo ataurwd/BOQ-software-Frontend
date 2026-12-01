@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-do
 import { Plus, ArrowLeft, CheckCircle2, FileText, MapPin, ExternalLink } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { formatBDT } from '../utils/accounting';
+import { CardGridSkeleton, DetailWorkspaceSkeleton } from './Skeleton';
 
 interface ProjectsViewProps {
   selectedProjectId?: string | null;
@@ -275,6 +276,10 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
   };
 
   // Workspace view for selected project
+  if (selectedProjectId && !workspace) {
+    return <DetailWorkspaceSkeleton />;
+  }
+
   if (selectedProjectId && workspace) {
     const p = workspace.project;
     const prof = workspace.profitability;
@@ -786,7 +791,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
       </div>
 
       {loading ? (
-        <div className="p-8 text-center text-xs text-slate-500">Loading projects...</div>
+        <CardGridSkeleton cards={6} />
       ) : (
         <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-4">
           {projects.map((p) => (

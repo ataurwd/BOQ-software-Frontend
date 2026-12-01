@@ -21,6 +21,7 @@ import { RefreshCw, FolderKanban, Plus, FileSpreadsheet } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { formatBDT } from '../utils/accounting';
 import { Lang, t } from '../utils/i18n';
+import { DashboardSkeleton } from './Skeleton';
 
 interface DashboardViewProps {
   lang: Lang;
@@ -64,19 +65,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ lang, onNavigate }
   }, [projectId, clientId, category, fromDate, toDate]);
 
   if (loading && !data) {
-    return (
-      <div className="space-y-6 animate-pulse">
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-          {[...Array(8)].map((_, i) => (
-            <div key={i} className="h-24 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800" />
-          ))}
-        </div>
-        <div className="grid lg:grid-cols-2 gap-6">
-          <div className="h-72 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800" />
-          <div className="h-72 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800" />
-        </div>
-      </div>
-    );
+    return <DashboardSkeleton />;
   }
 
   if (error) {

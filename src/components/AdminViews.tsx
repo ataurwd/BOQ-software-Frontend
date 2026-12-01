@@ -3,12 +3,14 @@ import { Link } from 'react-router-dom';
 import { Plus, Shield, Save, Ruler, Keyboard, CheckCircle2 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { RoleDefinition } from '../utils/rbac';
+import { DetailWorkspaceSkeleton, TableSkeleton } from './Skeleton';
 
 /* -------------------------------------------------------------------------- */
 /* 1. RECENT ACTIVITIES & AUDIT HISTORY                                       */
 /* -------------------------------------------------------------------------- */
 export const HistoryView: React.FC<{ mode: 'recent' | 'history' | 'audit' }> = ({ mode }) => {
   const [data, setData] = useState<{ activities: any[]; audits: any[] }>({ activities: [], audits: [] });
+  const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<'activities' | 'audits'>(mode === 'recent' ? 'activities' : 'audits');
 
   useEffect(() => {
@@ -16,7 +18,10 @@ export const HistoryView: React.FC<{ mode: 'recent' | 'history' | 'audit' }> = (
   }, [mode]);
 
   useEffect(() => {
-    apiFetch('/api/history').then((res) => setData({ activities: res.activities || [], audits: res.audits || [] }));
+    setLoading(true);
+    apiFetch('/api/history')
+      .then((res) => setData({ activities: res.activities || [], audits: res.audits || [] }))
+      .finally(() => setLoading(false));
   }, []);
 
   return (
@@ -46,7 +51,9 @@ export const HistoryView: React.FC<{ mode: 'recent' | 'history' | 'audit' }> = (
         </div>
       </div>
 
-      {tab === 'activities' ? (
+      {loading ? (
+        <TableSkeleton rows={6} cols={4} />
+      ) : tab === 'activities' ? (
         <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800">
           {data.activities.map((a) => (
             <div key={a.id} className="p-4 flex items-start justify-between gap-4 text-xs">
@@ -107,6 +114,7 @@ export const HistoryView: React.FC<{ mode: 'recent' | 'history' | 'audit' }> = (
 export const UsersView: React.FC = () => {
   const [members, setMembers] = useState<any[]>([]);
   const [roles, setRoles] = useState<RoleDefinition[]>([]);
+  const [loading, setLoading] = useState(true);
   const [showInvite, setShowInvite] = useState(false);
   const [form, setForm] = useState({
     fullName: '',
@@ -118,14 +126,18 @@ export const UsersView: React.FC = () => {
   const [msg, setMsg] = useState('');
 
   const loadMembers = async () => {
-    const [rows, roleRows] = await Promise.all([apiFetch('/api/users'), apiFetch('/api/roles')]);
-    setMembers(rows || []);
-    setRoles(roleRows || []);
-    setForm((prev) =>
-      prev.roleCode || !roleRows?.length
-        ? prev
-        : { ...prev, roleCode: roleRows.find((r: any) => r.code === 'estimator')?.code || roleRows[0].code }
-    );
+    try {
+      const [rows, roleRows] = await Promise.all([apiFetch('/api/users'), apiFetch('/api/roles')]);
+      setMembers(rows || []);
+      setRoles(roleRows || []);
+      setForm((prev) =>
+        prev.roleCode || !roleRows?.length
+          ? prev
+          : { ...prev, roleCode: roleRows.find((r: any) => r.code === 'estimator')?.code || roleRows[0].code }
+      );
+    } finally {
+      setLoading(false);
+    }
   };
 
   useEffect(() => {
@@ -238,6 +250,9 @@ export const UsersView: React.FC = () => {
         </form>
       )}
 
+      {loading && members.length === 0 ? (
+        <TableSkeleton rows={5} cols={4} />
+      ) : (
       <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-x-auto">
         <table className="w-full text-left border-collapse text-xs">
           <thead>
@@ -277,6 +292,7 @@ export const UsersView: React.FC = () => {
           </tbody>
         </table>
       </div>
+      )}
 
       <div className="bg-white dark:bg-slate-900 p-5 rounded-xl border border-slate-200 dark:border-slate-800">
         <h2 className="font-display font-bold text-sm mb-3 flex items-center gap-2">
@@ -284,12 +300,21 @@ export const UsersView: React.FC = () => {
           <span>RBAC Roles Summary</span>
         </h2>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
-          {roles.map((r) => (
-            <div key={r.code} className="p-3 rounded-lg border border-slate-200 dark:border-slate-800">
-              <div className="font-semibold text-[#0F172A] dark:text-white">{r.name}</div>
-              <div className="text-slate-500 mt-0.5">{r.description}</div>
-            </div>
-          ))}
+          {loading && roles.length === 0 ? (
+            Array.from({ length: 6 }).map((_, i) => (
+              <div key={i} className="p-3 rounded-lg border border-slate-200 dark:border-slate-800 space-y-2">
+                <div className="shimmer-box h-3.5 w-32 rounded" />
+                <div className="shimmer-box h-3 w-full rounded" />
+              </div>
+            ))
+          ) : (
+            roles.map((r) => (
+              <div key={r.code} className="p-3 rounded-lg border border-slate-200 dark:border-slate-800">
+                <div className="font-semibold text-[#0F172A] dark:text-white">{r.name}</div>
+                <div className="text-slate-500 mt-0.5">{r.description}</div>
+              </div>
+            ))
+          )}
         </div>
       </div>
     </div>
@@ -302,6 +327,7 @@ export const UsersView: React.FC = () => {
 export const SettingsView: React.FC<{ onUpdated?: () => void }> = ({ onUpdated }) => {
   const [company, setCompany] = useState<any>({});
   const [settings, setSettings] = useState<any>({});
+  const [loading, setLoading] = useState(true);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -312,7 +338,8 @@ export const SettingsView: React.FC<{ onUpdated?: () => void }> = ({ onUpdated }
         setCompany(res.company || {});
         setSettings(res.settings || {});
       })
-      .catch((err: any) => setError(err.message || 'Failed to load company settings'));
+      .catch((err: any) => setError(err.message || 'Failed to load company settings'))
+      .finally(() => setLoading(false));
   }, []);
 
   const handleSave = async (e: React.FormEvent) => {
@@ -333,6 +360,10 @@ export const SettingsView: React.FC<{ onUpdated?: () => void }> = ({ onUpdated }
       setSaving(false);
     }
   };
+
+  if (loading) {
+    return <DetailWorkspaceSkeleton />;
+  }
 
   return (
     <form onSubmit={handleSave} className="space-y-5">

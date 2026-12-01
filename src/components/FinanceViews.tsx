@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { formatBDT } from '../utils/accounting';
+import { TableSkeleton } from './Skeleton';
 
 /* -------------------------------------------------------------------------- */
 /* 1. PROJECT EXPENSES & APPROVAL WORKFLOW                                    */
@@ -32,6 +33,7 @@ export const ExpensesView: React.FC<{
   const [suppliers, setSuppliers] = useState<any[]>([]);
   const [contractors, setContractors] = useState<any[]>([]);
   const [expenseCategories, setExpenseCategories] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
   const [filterStatus, setFilterStatus] = useState<string>('ALL');
   const [filterProjectId, setFilterProjectId] = useState<string>(initialProjectId || 'ALL');
   const [showAdd, setShowAdd] = useState(Boolean(openCreate));
@@ -99,6 +101,8 @@ export const ExpensesView: React.FC<{
       }));
     } catch (err: any) {
       setError(err.message || 'Failed to load expenses');
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -409,6 +413,9 @@ export const ExpensesView: React.FC<{
         </form>
       )}
 
+      {loading && expenses.length === 0 ? (
+        <TableSkeleton rows={7} cols={8} />
+      ) : (
       <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-x-auto">
         <table className="w-full text-left border-collapse text-xs">
           <thead>
@@ -532,6 +539,7 @@ export const ExpensesView: React.FC<{
           </tbody>
         </table>
       </div>
+      )}
     </div>
   );
 };
@@ -555,6 +563,7 @@ export const LedgerView: React.FC<{
   );
   const [showVoucher, setShowVoucher] = useState(Boolean(openCreate));
   const [error, setError] = useState('');
+  const [loading, setLoading] = useState(true);
 
   const [periodForm, setPeriodForm] = useState({
     name: '',
@@ -591,22 +600,26 @@ export const LedgerView: React.FC<{
   };
 
   const loadLedger = async () => {
-    const [data, projRows, periodRows] = await Promise.all([
-      apiFetch('/api/ledger'),
-      apiFetch('/api/projects'),
-      apiFetch('/api/fiscal-periods').catch(() => []),
-    ]);
-    setLedger(data);
-    setProjects(projRows);
-    setPeriods(periodRows);
-    if (mode === 'project' && filterProjectId === 'all' && projRows.length > 0) {
-      setFilterProjectId(projRows[0].id);
-    }
-    if (data.accounts?.length >= 2 && !lines[0].accountId) {
-      setLines([
-        { accountId: data.accounts[0].id, description: '', debit: '10000', credit: '0' },
-        { accountId: data.accounts[1].id, description: '', debit: '0', credit: '10000' },
+    try {
+      const [data, projRows, periodRows] = await Promise.all([
+        apiFetch('/api/ledger'),
+        apiFetch('/api/projects'),
+        apiFetch('/api/fiscal-periods').catch(() => []),
       ]);
+      setLedger(data);
+      setProjects(projRows);
+      setPeriods(periodRows);
+      if (mode === 'project' && filterProjectId === 'all' && projRows.length > 0) {
+        setFilterProjectId(projRows[0].id);
+      }
+      if (data.accounts?.length >= 2 && !lines[0].accountId) {
+        setLines([
+          { accountId: data.accounts[0].id, description: '', debit: '10000', credit: '0' },
+          { accountId: data.accounts[1].id, description: '', debit: '0', credit: '10000' },
+        ]);
+      }
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -934,7 +947,11 @@ export const LedgerView: React.FC<{
         </form>
       )}
 
-      {tab === 'journal' && (
+      {loading ? (
+        <TableSkeleton rows={7} cols={6} summaryCards={3} />
+      ) : (
+        <>
+          {tab === 'journal' && (
         <div className="space-y-3">
           {visibleEntries.length === 0 ? (
             <div className="bg-white dark:bg-slate-900 p-8 rounded-xl border border-slate-200 dark:border-slate-800 text-center text-xs text-slate-500">
@@ -1144,6 +1161,8 @@ export const LedgerView: React.FC<{
           </div>
         </div>
       )}
+        </>
+      )}
     </div>
   );
 };
@@ -1172,6 +1191,7 @@ export const InvoicesView: React.FC<{
   const [bankId, setBankId] = useState('');
   const [payRef, setPayRef] = useState('');
   const [error, setError] = useState('');
+  const [loading, setLoading] = useState(true);
 
   const [form, setForm] = useState({
     projectId: '',
@@ -1213,19 +1233,23 @@ export const InvoicesView: React.FC<{
   };
 
   const loadData = async () => {
-    const [invRows, cnRows, projRows, ledgerData] = await Promise.all([
-      apiFetch('/api/invoices'),
-      apiFetch('/api/credit-notes').catch(() => []),
-      apiFetch('/api/projects'),
-      apiFetch('/api/ledger').catch(() => ({ banks: [] })),
-    ]);
-    setInvoices(invRows);
-    setCreditNotes(cnRows);
-    setProjects(projRows);
-    setBanks(ledgerData.banks || []);
-    if (!form.projectId && projRows.length > 0) setForm((f) => ({ ...f, projectId: projRows[0].id }));
-    if (!cnForm.invoiceId && invRows.length > 0) setCnForm((f) => ({ ...f, invoiceId: invRows[0].id }));
-    if (!bankId && ledgerData.banks?.length > 0) setBankId(ledgerData.banks[0].id);
+    try {
+      const [invRows, cnRows, projRows, ledgerData] = await Promise.all([
+        apiFetch('/api/invoices'),
+        apiFetch('/api/credit-notes').catch(() => []),
+        apiFetch('/api/projects'),
+        apiFetch('/api/ledger').catch(() => ({ banks: [] })),
+      ]);
+      setInvoices(invRows);
+      setCreditNotes(cnRows);
+      setProjects(projRows);
+      setBanks(ledgerData.banks || []);
+      if (!form.projectId && projRows.length > 0) setForm((f) => ({ ...f, projectId: projRows[0].id }));
+      if (!cnForm.invoiceId && invRows.length > 0) setCnForm((f) => ({ ...f, invoiceId: invRows[0].id }));
+      if (!bankId && ledgerData.banks?.length > 0) setBankId(ledgerData.banks[0].id);
+    } finally {
+      setLoading(false);
+    }
   };
 
   useEffect(() => {
@@ -1549,7 +1573,9 @@ export const InvoicesView: React.FC<{
         </form>
       )}
 
-      {subTab === 'credits' && mode === 'invoices' ? (
+      {loading ? (
+        <TableSkeleton rows={7} cols={7} />
+      ) : subTab === 'credits' && mode === 'invoices' ? (
         <div className="space-y-4">
           {showCreateCn && (
             <form
@@ -1719,6 +1745,7 @@ export const PayablesView: React.FC = () => {
   const [bankAccountId, setBankAccountId] = useState('');
   const [referenceNumber, setReferenceNumber] = useState('');
   const [error, setError] = useState('');
+  const [loading, setLoading] = useState(true);
 
   const loadData = async () => {
     try {
@@ -1735,6 +1762,8 @@ export const PayablesView: React.FC = () => {
       if (!bankAccountId && ledgerData.banks?.length > 0) setBankAccountId(ledgerData.banks[0].id);
     } catch (err: any) {
       setError(err.message || 'Failed to load payables');
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -1872,9 +1901,13 @@ export const PayablesView: React.FC = () => {
         </form>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4">
-          <h2 className="font-display font-bold text-sm mb-3">Supplier Balances</h2>
+      {loading ? (
+        <TableSkeleton rows={6} cols={5} />
+      ) : (
+        <>
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4">
+              <h2 className="font-display font-bold text-sm mb-3">Supplier Balances</h2>
           <table className="w-full text-xs">
             <thead>
               <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500">
@@ -1966,6 +1999,8 @@ export const PayablesView: React.FC = () => {
           </tbody>
         </table>
       </div>
+        </>
+      )}
     </div>
   );
 };
@@ -1983,6 +2018,7 @@ export const PaymentsView: React.FC<{ openCreate?: boolean; createKey?: string }
   const [allocInvoiceId, setAllocInvoiceId] = useState('');
   const [allocAmount, setAllocAmount] = useState('');
   const [payErr, setPayErr] = useState('');
+  const [loading, setLoading] = useState(true);
 
   const [form, setForm] = useState({
     projectId: '',
@@ -2002,19 +2038,23 @@ export const PaymentsView: React.FC<{ openCreate?: boolean; createKey?: string }
   }, [openCreate, createKey]);
 
   const loadData = async () => {
-    const [payRows, projRows, invRows, ledgerData] = await Promise.all([
-      apiFetch('/api/payments'),
-      apiFetch('/api/projects'),
-      apiFetch('/api/invoices').catch(() => []),
-      apiFetch('/api/ledger').catch(() => ({ banks: [] })),
-    ]);
-    setPayments(payRows);
-    setProjects(projRows);
-    setInvoices(invRows);
-    setBanks(ledgerData.banks || []);
-    if (!form.projectId && projRows.length > 0) setForm((f) => ({ ...f, projectId: projRows[0].id }));
-    if (!form.bankAccountId && ledgerData.banks?.length > 0)
-      setForm((f) => ({ ...f, bankAccountId: ledgerData.banks[0].id }));
+    try {
+      const [payRows, projRows, invRows, ledgerData] = await Promise.all([
+        apiFetch('/api/payments'),
+        apiFetch('/api/projects'),
+        apiFetch('/api/invoices').catch(() => []),
+        apiFetch('/api/ledger').catch(() => ({ banks: [] })),
+      ]);
+      setPayments(payRows);
+      setProjects(projRows);
+      setInvoices(invRows);
+      setBanks(ledgerData.banks || []);
+      if (!form.projectId && projRows.length > 0) setForm((f) => ({ ...f, projectId: projRows[0].id }));
+      if (!form.bankAccountId && ledgerData.banks?.length > 0)
+        setForm((f) => ({ ...f, bankAccountId: ledgerData.banks[0].id }));
+    } finally {
+      setLoading(false);
+    }
   };
 
   useEffect(() => {
@@ -2274,7 +2314,10 @@ export const PaymentsView: React.FC<{ openCreate?: boolean; createKey?: string }
         </form>
       )}
 
-      <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-x-auto">
+      {loading ? (
+        <TableSkeleton rows={7} cols={8} />
+      ) : (
+        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-x-auto">
         <table className="w-full text-left border-collapse text-xs">
           <thead>
             <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60">
@@ -2360,6 +2403,7 @@ export const PaymentsView: React.FC<{ openCreate?: boolean; createKey?: string }
           </tbody>
         </table>
       </div>
+      )}
     </div>
   );
 };
@@ -2370,12 +2414,15 @@ export const PaymentsView: React.FC<{ openCreate?: boolean; createKey?: string }
 export const ProfitLossView: React.FC = () => {
   const [rows, setRows] = useState<any[]>([]);
   const [dash, setDash] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    Promise.all([apiFetch('/api/profitability'), apiFetch('/api/dashboard')]).then(([p, d]) => {
-      setRows(p);
-      setDash(d);
-    });
+    Promise.all([apiFetch('/api/profitability'), apiFetch('/api/dashboard')])
+      .then(([p, d]) => {
+        setRows(p);
+        setDash(d);
+      })
+      .finally(() => setLoading(false));
   }, []);
 
   const k = dash?.kpis || {};
@@ -2391,9 +2438,13 @@ export const ProfitLossView: React.FC = () => {
         </p>
       </div>
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800">
-          <div className="text-xs text-slate-500">Recognized Revenue</div>
+      {loading ? (
+        <TableSkeleton rows={6} cols={8} summaryCards={4} />
+      ) : (
+        <>
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800">
+              <div className="text-xs text-slate-500">Recognized Revenue</div>
           <div className="text-lg font-bold tabular-nums mt-1">{formatBDT(k.recognizedRevenue || 0)}</div>
         </div>
         <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800">
@@ -2456,6 +2507,8 @@ export const ProfitLossView: React.FC = () => {
           </tbody>
         </table>
       </div>
+        </>
+      )}
     </div>
   );
 };
@@ -2574,7 +2627,7 @@ export const FinancialStatementsView: React.FC = () => {
       </div>
 
       {!data ? (
-        <div className="p-8 text-center text-xs text-slate-500">Computing ledger statements...</div>
+        <TableSkeleton rows={8} cols={5} summaryCards={4} />
       ) : tab === 'tb' ? (
         <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-x-auto">
           <div className="p-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs">

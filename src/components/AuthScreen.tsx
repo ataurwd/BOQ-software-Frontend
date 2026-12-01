@@ -5,6 +5,7 @@ import { signInWithPopup } from 'firebase/auth';
 import { auth, googleAuthProvider } from '../lib/firebase';
 import { apiFetch, setAuthToken } from '../lib/api';
 import { BoqWizLogo } from './BoqWizLogo';
+import { ShimmerBar } from './Skeleton';
 
 interface AuthScreenProps {
   onAuthenticated: (payload: any) => void;
@@ -566,6 +567,20 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
           )}
 
           {/* Demonstration Company Launcher (loaded dynamically from MongoDB) */}
+          {demoMeta === null && (
+            <div className="pt-5 border-t border-slate-200 dark:border-slate-800 space-y-3" aria-busy="true">
+              <div className="flex items-center justify-between">
+                <ShimmerBar className="h-3.5 w-44" />
+                <ShimmerBar className="h-3 w-28" />
+              </div>
+              <div className="flex gap-2">
+                <ShimmerBar className="h-9 w-40 rounded-lg" />
+                <ShimmerBar className="h-9 flex-1 rounded-lg" />
+              </div>
+              <ShimmerBar className="h-3 w-64" />
+            </div>
+          )}
+
           {demoMeta?.available && (
             <div className="pt-5 border-t border-slate-200 dark:border-slate-800 space-y-3">
               <div className="flex items-center justify-between">
