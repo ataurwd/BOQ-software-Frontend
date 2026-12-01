@@ -235,6 +235,39 @@ export const MaterialsLibraryView: React.FC<MaterialsLibraryViewProps> = ({ mode
     }
   };
 
+  const handleDeleteMaterial = async (id: string, name: string) => {
+    if (!window.confirm(`Delete material "${name}" and its supplier rate records?`)) return;
+    setError('');
+    try {
+      await apiFetch(`/api/materials/${id}`, { method: 'DELETE' });
+      await loadData();
+    } catch (err: any) {
+      setError(err.message || 'Failed to delete material');
+    }
+  };
+
+  const handleDeleteCategory = async (id: string, name: string) => {
+    if (!window.confirm(`Delete work category "${name}"?`)) return;
+    setError('');
+    try {
+      await apiFetch(`/api/categories/${id}`, { method: 'DELETE' });
+      await loadData();
+    } catch (err: any) {
+      setError(err.message || 'Failed to delete work category');
+    }
+  };
+
+  const handleDeleteRecipe = async (id: string, name: string) => {
+    if (!window.confirm(`Delete material recipe "${name}"?`)) return;
+    setError('');
+    try {
+      await apiFetch(`/api/material-recipes/${id}`, { method: 'DELETE' });
+      await loadData();
+    } catch (err: any) {
+      setError(err.message || 'Failed to delete material recipe');
+    }
+  };
+
   const filteredMats = materials.filter(
     (m) =>
       m.name.toLowerCase().includes(search.toLowerCase()) ||
@@ -365,26 +398,37 @@ export const MaterialsLibraryView: React.FC<MaterialsLibraryViewProps> = ({ mode
                       )}
                     </td>
                     <td className="py-3 px-4 text-right">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setRateModalMat(m);
-                          setRateForm({
-                            purchaseRate: m.preferredRate?.purchaseRate || '0',
-                            labourRate: m.preferredRate?.labourRate || '0',
-                            installationRate: m.preferredRate?.installationRate || '0',
-                            transportCost: m.preferredRate?.transportCost || '0',
-                            recommendedSellingRate: m.preferredRate?.recommendedSellingRate || '0',
-                            minSellingRate: m.preferredRate?.minSellingRate || '0',
-                            markupPct: m.preferredRate?.markupPct || '25',
-                            reason: 'Supplier market update',
-                          });
-                        }}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800"
-                      >
-                        <Edit3 className="w-3.5 h-3.5" />
-                        <span>Update Rate</span>
-                      </button>
+                      <div className="inline-flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRateModalMat(m);
+                            setRateForm({
+                              purchaseRate: m.preferredRate?.purchaseRate || '0',
+                              labourRate: m.preferredRate?.labourRate || '0',
+                              installationRate: m.preferredRate?.installationRate || '0',
+                              transportCost: m.preferredRate?.transportCost || '0',
+                              recommendedSellingRate: m.preferredRate?.recommendedSellingRate || '0',
+                              minSellingRate: m.preferredRate?.minSellingRate || '0',
+                              markupPct: m.preferredRate?.markupPct || '25',
+                              reason: 'Supplier market update',
+                            });
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                          <span>Update Rate</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteMaterial(m.id, m.name)}
+                          className="p-1.5 rounded-md border border-red-200 dark:border-red-900/60 text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30"
+                          title={`Delete ${m.name}`}
+                          aria-label={`Delete ${m.name}`}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -456,13 +500,24 @@ export const MaterialsLibraryView: React.FC<MaterialsLibraryViewProps> = ({ mode
 
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
             {categories.map((c) => (
-              <div key={c.id} className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800">
-                <div className="text-slate-500">{c.groupName}</div>
-                <div className="font-semibold text-sm mt-0.5">{c.name}</div>
-                {c.description && <div className="text-slate-500 mt-1">{c.description}</div>}
-                <div className="font-mono text-[11px] text-[#2563EB] mt-1">
-                  {c.code} · {c.defaultCalcMethod} · {c.defaultUnit}
+              <div key={c.id} className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800 flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-slate-500">{c.groupName}</div>
+                  <div className="font-semibold text-sm mt-0.5">{c.name}</div>
+                  {c.description && <div className="text-slate-500 mt-1">{c.description}</div>}
+                  <div className="font-mono text-[11px] text-[#2563EB] mt-1">
+                    {c.code} · {c.defaultCalcMethod} · {c.defaultUnit}
+                  </div>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => handleDeleteCategory(c.id, c.name)}
+                  className="p-1.5 rounded border border-red-200 dark:border-red-900/60 text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 shrink-0"
+                  title={`Delete ${c.name}`}
+                  aria-label={`Delete ${c.name}`}
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
               </div>
             ))}
           </div>
@@ -599,11 +654,22 @@ export const MaterialsLibraryView: React.FC<MaterialsLibraryViewProps> = ({ mode
           <div className="grid md:grid-cols-2 gap-4 text-xs">
             {recipes.map((r) => (
               <div key={r.id} className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800 space-y-2.5">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <span className="font-mono font-semibold text-[#2563EB]">
                     {r.code} · {r.workCategory}
                   </span>
-                  <span className="text-slate-400">Output: {r.outputUnit}</span>
+                  <div className="flex items-center gap-2">
+                    <span className="text-slate-400">Output: {r.outputUnit}</span>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteRecipe(r.id, r.name)}
+                      className="p-1 rounded border border-red-200 dark:border-red-900/60 text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30"
+                      title={`Delete ${r.name}`}
+                      aria-label={`Delete ${r.name}`}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
                 <div className="font-display font-bold text-sm">{r.name}</div>
                 {r.description && <div className="text-slate-500">{r.description}</div>}

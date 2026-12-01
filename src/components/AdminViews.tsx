@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Plus, Shield, Save, Ruler, Keyboard, CheckCircle2 } from 'lucide-react';
+import { Plus, Shield, Save, Ruler, Keyboard, CheckCircle2, Trash2 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { RoleDefinition } from '../utils/rbac';
 import { DetailWorkspaceSkeleton, TableSkeleton } from './Skeleton';
@@ -125,6 +125,7 @@ export const UsersView: React.FC = () => {
     password: '',
   });
   const [msg, setMsg] = useState('');
+  const [err, setErr] = useState('');
 
   const loadMembers = async () => {
     try {
@@ -160,11 +161,25 @@ export const UsersView: React.FC = () => {
   };
 
   const handleRoleChange = async (membershipId: string, roleCode: string) => {
+    setErr('');
     await apiFetch(`/api/users/${membershipId}/role`, {
       method: 'PATCH',
       body: JSON.stringify({ roleCode }),
     });
     await loadMembers();
+  };
+
+  const handleDeleteMember = async (membershipId: string, fullName: string) => {
+    if (!window.confirm(`Remove "${fullName}" from this company workspace?`)) return;
+    setMsg('');
+    setErr('');
+    try {
+      await apiFetch(`/api/users/${membershipId}`, { method: 'DELETE' });
+      setMsg(`Removed ${fullName} from team roster.`);
+      await loadMembers();
+    } catch (e: any) {
+      setErr(e.message || 'Failed to remove team member');
+    }
   };
 
   return (
@@ -190,6 +205,11 @@ export const UsersView: React.FC = () => {
 
       {msg && (
         <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-700">{msg}</div>
+      )}
+      {err && (
+        <div className="p-3 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-800 text-xs text-red-700 dark:text-red-300">
+          {err}
+        </div>
       )}
 
       {showInvite && (
@@ -262,6 +282,7 @@ export const UsersView: React.FC = () => {
               <th className="py-3 px-4 font-semibold">Department</th>
               <th className="py-3 px-4 font-semibold">Assigned Role</th>
               <th className="py-3 px-4 font-semibold">Last Login</th>
+              <th className="py-3 px-4 font-semibold text-right">Action</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -287,6 +308,17 @@ export const UsersView: React.FC = () => {
                 </td>
                 <td className="py-3 px-4 tabular-nums text-slate-500">
                   {m.lastLoginAt ? new Date(m.lastLoginAt).toLocaleString('en-GB') : 'Never'}
+                </td>
+                <td className="py-3 px-4 text-right">
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteMember(m.membershipId, m.fullName)}
+                    className="p-1.5 rounded border border-red-200 dark:border-red-900/60 text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30"
+                    title={`Remove ${m.fullName}`}
+                    aria-label={`Remove ${m.fullName}`}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
                 </td>
               </tr>
             ))}

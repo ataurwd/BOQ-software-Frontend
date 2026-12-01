@@ -159,6 +159,17 @@ export const ExpensesView: React.FC<{
     }
   };
 
+  const handleDeleteExpense = async (id: string, code: string) => {
+    if (!window.confirm(`Delete expense "${code}"? Any posted ledger vouchers and direct bank deductions will also be reversed.`)) return;
+    setError('');
+    try {
+      await apiFetch(`/api/expenses/${id}`, { method: 'DELETE' });
+      await loadAll();
+    } catch (err: any) {
+      setError(err.message || 'Failed to delete expense');
+    }
+  };
+
   const isPosted = (e: any) => e.postingStatus === 'Posted' || e.approvalStatus === 'Posted';
   const visible = expenses.filter((e) => {
     if (filterProjectId !== 'ALL' && e.projectId !== filterProjectId) return false;
@@ -533,6 +544,15 @@ export const ExpensesView: React.FC<{
                       Mark Paid
                     </button>
                   )}
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteExpense(e.id, e.expenseCode)}
+                    className="inline-flex items-center p-1 rounded border border-red-200 dark:border-red-900/60 text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 align-middle"
+                    title={`Delete ${e.expenseCode}`}
+                    aria-label={`Delete ${e.expenseCode}`}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
                 </td>
               </tr>
             ))}
@@ -690,6 +710,39 @@ export const LedgerView: React.FC<{
       await loadLedger();
     } catch (err: any) {
       setError(err.message || 'Failed to update fiscal period');
+    }
+  };
+
+  const handleDeleteJournal = async (id: string, voucherNumber: string) => {
+    if (!window.confirm(`Delete journal voucher "${voucherNumber}" permanently?`)) return;
+    setError('');
+    try {
+      await apiFetch(`/api/ledger/journal/${id}`, { method: 'DELETE' });
+      await loadLedger();
+    } catch (err: any) {
+      setError(err.message || 'Failed to delete journal entry');
+    }
+  };
+
+  const handleDeleteBank = async (id: string, accountName: string) => {
+    if (!window.confirm(`Delete cash/bank account "${accountName}"?`)) return;
+    setError('');
+    try {
+      await apiFetch(`/api/ledger/banks/${id}`, { method: 'DELETE' });
+      await loadLedger();
+    } catch (err: any) {
+      setError(err.message || 'Failed to delete bank account');
+    }
+  };
+
+  const handleDeletePeriod = async (id: string, name: string) => {
+    if (!window.confirm(`Delete fiscal period "${name}"?`)) return;
+    setError('');
+    try {
+      await apiFetch(`/api/fiscal-periods/${id}`, { method: 'DELETE' });
+      await loadLedger();
+    } catch (err: any) {
+      setError(err.message || 'Failed to delete fiscal period');
     }
   };
 
@@ -999,6 +1052,15 @@ export const LedgerView: React.FC<{
                       <span>Reverse</span>
                     </button>
                   )}
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteJournal(je.id, je.voucherNumber)}
+                    className="p-1 rounded border border-red-200 dark:border-red-900/60 text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30"
+                    title={`Delete ${je.voucherNumber}`}
+                    aria-label={`Delete ${je.voucherNumber}`}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
                 </div>
               </div>
               <table className="w-full mt-2">
@@ -1072,7 +1134,18 @@ export const LedgerView: React.FC<{
               <div>
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-mono text-[#2563EB] font-semibold">{b.accountCode}</span>
-                  <span className="text-xs text-slate-500">{b.accountType}</span>
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs text-slate-500">{b.accountType}</span>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteBank(b.id, b.accountName)}
+                      className="p-1 rounded border border-red-200 dark:border-red-900/60 text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30"
+                      title={`Delete ${b.accountName}`}
+                      aria-label={`Delete ${b.accountName}`}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
                 <h3 className="font-display font-bold text-base mt-1 text-[#0F172A] dark:text-white">
                   {b.accountName}
@@ -1144,7 +1217,7 @@ export const LedgerView: React.FC<{
                     <td className={`py-3 px-4 font-semibold ${p.isClosed ? 'text-red-600' : 'text-[#10B981]'}`}>
                       {p.isClosed ? 'Closed (Locked)' : 'Open for Posting'}
                     </td>
-                    <td className="py-3 px-4 text-right">
+                    <td className="py-3 px-4 text-right space-x-2 whitespace-nowrap">
                       <button
                         type="button"
                         onClick={() => handleTogglePeriod(p.id)}
@@ -1152,6 +1225,15 @@ export const LedgerView: React.FC<{
                       >
                         {p.isClosed ? <Unlock className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
                         <span>{p.isClosed ? 'Reopen Period' : 'Close Period'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeletePeriod(p.id, p.name)}
+                        className="inline-flex items-center p-1.5 rounded border border-red-200 dark:border-red-900/60 text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 align-middle"
+                        title={`Delete ${p.name}`}
+                        aria-label={`Delete ${p.name}`}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
                       </button>
                     </td>
                   </tr>
@@ -1323,6 +1405,28 @@ export const InvoicesView: React.FC<{
       await loadData();
     } catch (err: any) {
       setError(err.message || 'Failed to record collection');
+    }
+  };
+
+  const handleDeleteInvoice = async (id: string, invoiceNumber: string) => {
+    if (!window.confirm(`Delete invoice "${invoiceNumber}" and its revenue journal entry?`)) return;
+    setError('');
+    try {
+      await apiFetch(`/api/invoices/${id}`, { method: 'DELETE' });
+      await loadData();
+    } catch (err: any) {
+      setError(err.message || 'Failed to delete invoice');
+    }
+  };
+
+  const handleDeleteCreditNote = async (id: string, creditNoteNumber: string) => {
+    if (!window.confirm(`Delete credit note "${creditNoteNumber}" and its reversal journal entry?`)) return;
+    setError('');
+    try {
+      await apiFetch(`/api/credit-notes/${id}`, { method: 'DELETE' });
+      await loadData();
+    } catch (err: any) {
+      setError(err.message || 'Failed to delete credit note');
     }
   };
 
@@ -1643,6 +1747,7 @@ export const InvoicesView: React.FC<{
                   <th className="py-3 px-4 font-semibold">Date</th>
                   <th className="py-3 px-4 font-semibold">Reason</th>
                   <th className="py-3 px-4 font-semibold text-right">Amount</th>
+                  <th className="py-3 px-4 font-semibold text-right">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -1655,6 +1760,17 @@ export const InvoicesView: React.FC<{
                     <td className="py-3 px-4 text-slate-500">{cn.reason}</td>
                     <td className="py-3 px-4 text-right font-mono font-bold tabular-nums text-amber-600">
                       {formatBDT(cn.amount)}
+                    </td>
+                    <td className="py-3 px-4 text-right">
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteCreditNote(cn.id, cn.creditNoteNumber)}
+                        className="p-1.5 rounded border border-red-200 dark:border-red-900/60 text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30"
+                        title={`Delete ${cn.creditNoteNumber}`}
+                        aria-label={`Delete ${cn.creditNoteNumber}`}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
                     </td>
                   </tr>
                 ))}
@@ -1706,7 +1822,7 @@ export const InvoicesView: React.FC<{
                       {formatBDT(due)}
                     </td>
                     <td className="py-3 px-4 font-semibold">{inv.status}</td>
-                    <td className="py-3 px-4 text-right">
+                    <td className="py-3 px-4 text-right space-x-2 whitespace-nowrap">
                       {due > 0.01 && (
                         <button
                           type="button"
@@ -1719,6 +1835,15 @@ export const InvoicesView: React.FC<{
                           Receive Payment
                         </button>
                       )}
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteInvoice(inv.id, inv.invoiceNumber)}
+                        className="inline-flex items-center p-1 rounded border border-red-200 dark:border-red-900/60 text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 align-middle"
+                        title={`Delete ${inv.invoiceNumber}`}
+                        aria-label={`Delete ${inv.invoiceNumber}`}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
                     </td>
                   </tr>
                 );
@@ -2096,6 +2221,17 @@ export const PaymentsView: React.FC<{ openCreate?: boolean; createKey?: string }
     }
   };
 
+  const handleDeletePayment = async (id: string, paymentNumber: string) => {
+    if (!window.confirm(`Delete payment "${paymentNumber}"? Its bank balance impact and invoice/bill allocations will be reversed.`)) return;
+    setPayErr('');
+    try {
+      await apiFetch(`/api/payments/${id}`, { method: 'DELETE' });
+      await loadData();
+    } catch (err: any) {
+      setPayErr(err.message || 'Failed to delete payment');
+    }
+  };
+
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800">
@@ -2382,7 +2518,7 @@ export const PaymentsView: React.FC<{ openCreate?: boolean; createKey?: string }
                 <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-500">
                   {formatBDT(p.unallocatedAmount ?? 0)}
                 </td>
-                <td className="py-3 px-4 text-right">
+                <td className="py-3 px-4 text-right space-x-2 whitespace-nowrap">
                   {p.paymentDirection === 'Inbound' && Number(p.unallocatedAmount || 0) > 0.01 && (
                     <button
                       type="button"
@@ -2397,6 +2533,15 @@ export const PaymentsView: React.FC<{ openCreate?: boolean; createKey?: string }
                       Allocate
                     </button>
                   )}
+                  <button
+                    type="button"
+                    onClick={() => handleDeletePayment(p.id, p.paymentNumber)}
+                    className="inline-flex items-center p-1 rounded border border-red-200 dark:border-red-900/60 text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 align-middle"
+                    title={`Delete ${p.paymentNumber}`}
+                    aria-label={`Delete ${p.paymentNumber}`}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
                 </td>
               </tr>
             ))}

@@ -304,7 +304,7 @@ export default function App() {
 
   const visibleNavItems = useMemo(() => {
     if (!user) return [];
-    return NAV_ITEMS.filter((item) => !item.permission || hasPermission(user.permissions, item.permission));
+    return NAV_ITEMS.filter((item) => !item.permission || hasPermission(user.permissions, item.permission, user.roleCode));
   }, [user]);
 
   const groupedNav = useMemo(() => {
@@ -674,7 +674,7 @@ export default function App() {
           {activePage === 'quotations' && (
             <QuotationsView
               company={company}
-              canExposeCost={hasPermission(user.permissions, 'quotations.expose_cost')}
+              canExposeCost={hasPermission(user.permissions, 'quotations.expose_cost', user.roleCode)}
               openCreate={routeInfo.isNew}
               createKey={createKey}
               initialQuotationId={routeInfo.quotationId}
@@ -732,7 +732,7 @@ export default function App() {
           {activePage === 'profit_loss' && <ProfitLossView />}
           {activePage === 'financial_statements' && <FinancialStatementsView />}
           {activePage === 'reports' && (
-            <ReportsView company={company} permissions={user.permissions || []} />
+            <ReportsView company={company} permissions={user.permissions || []} roleCode={user.roleCode} />
           )}
           {activePage === 'recent_activities' && <HistoryView mode="recent" />}
           {activePage === 'history' && <HistoryView mode="history" />}

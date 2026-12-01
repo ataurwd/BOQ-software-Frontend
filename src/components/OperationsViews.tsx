@@ -52,6 +52,16 @@ export const RecentsView: React.FC<{ onNavigate?: (page: string, params?: any) =
     return buildRoute(rawRoute);
   };
 
+  const handleDeleteRecent = async (id: string) => {
+    setError('');
+    try {
+      await apiFetch(`/api/recents/${id}`, { method: 'DELETE' });
+      setItems((prev) => prev.filter((it) => it.id !== id));
+    } catch (err: any) {
+      setError(err.message || 'Failed to remove recent item');
+    }
+  };
+
   return (
     <div className="space-y-4">
       <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800 flex items-center justify-between">
@@ -113,6 +123,15 @@ export const RecentsView: React.FC<{ onNavigate?: (page: string, params?: any) =
                   <span>Resume</span>
                   <ArrowRight className="w-3.5 h-3.5" />
                 </Link>
+                <button
+                  type="button"
+                  onClick={() => handleDeleteRecent(it.id)}
+                  className="p-1.5 rounded-lg border border-red-200 dark:border-red-900/60 text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30"
+                  title="Remove from Recents"
+                  aria-label={`Remove ${it.title} from Recents`}
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
               </div>
             </div>
           ))
@@ -146,6 +165,11 @@ export const NotificationsView: React.FC<{ onNavigate?: (page: string, params?: 
   const markRead = async (id: string) => {
     await apiFetch(`/api/notifications/${id}/read`, { method: 'POST' });
     setNotifs((prev) => prev.map((n) => (n.id === id ? { ...n, isRead: true } : n)));
+  };
+
+  const handleDeleteNotif = async (id: string) => {
+    await apiFetch(`/api/notifications/${id}`, { method: 'DELETE' });
+    setNotifs((prev) => prev.filter((n) => n.id !== id));
   };
 
   const unreadCount = notifs.filter((n) => !n.isRead).length;
@@ -230,16 +254,27 @@ export const NotificationsView: React.FC<{ onNavigate?: (page: string, params?: 
                   </div>
                 </div>
               </div>
-              {!n.isRead && (
+              <div className="flex items-center gap-2 shrink-0">
+                {!n.isRead && (
+                  <button
+                    type="button"
+                    onClick={() => markRead(n.id)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 font-medium shrink-0"
+                  >
+                    <Check className="w-3.5 h-3.5 text-[#10B981]" />
+                    <span>Mark Read</span>
+                  </button>
+                )}
                 <button
                   type="button"
-                  onClick={() => markRead(n.id)}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 font-medium shrink-0"
+                  onClick={() => handleDeleteNotif(n.id)}
+                  className="p-1.5 rounded-lg border border-red-200 dark:border-red-900/60 text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30"
+                  title="Delete notification"
+                  aria-label="Delete notification"
                 >
-                  <Check className="w-3.5 h-3.5 text-[#10B981]" />
-                  <span>Mark Read</span>
+                  <Trash2 className="w-3.5 h-3.5" />
                 </button>
-              )}
+              </div>
             </div>
           ))
         )}
@@ -343,6 +378,17 @@ export const SiteMeasurementsView: React.FC<{ openCreate?: boolean; createKey?: 
     });
     setRoomForm((f) => ({ ...f, roomName: '', areaSft: '', notes: '' }));
     await loadData();
+  };
+
+  const handleDeleteRoom = async (roomId: string, roomNameLabel: string) => {
+    if (!window.confirm(`Delete room measurement "${roomNameLabel}"?`)) return;
+    setCalcError('');
+    try {
+      await apiFetch(`/api/rooms/${roomId}`, { method: 'DELETE' });
+      await loadData();
+    } catch (err: any) {
+      setCalcError(err.message || 'Failed to delete room');
+    }
   };
 
   const projMap = new Map(projects.map((p) => [p.id, p]));
@@ -609,6 +655,7 @@ export const SiteMeasurementsView: React.FC<{ openCreate?: boolean; createKey?: 
                   <th className="py-2.5 px-4 font-semibold">Level</th>
                   <th className="py-2.5 px-4 font-semibold text-right">Area (SFT)</th>
                   <th className="py-2.5 px-4 font-semibold">Field Notes</th>
+                  <th className="py-2.5 px-4 font-semibold text-right">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -627,6 +674,17 @@ export const SiteMeasurementsView: React.FC<{ openCreate?: boolean; createKey?: 
                         {Number(r.areaSft || 0).toFixed(2)}
                       </td>
                       <td className="py-2.5 px-4 text-slate-500">{r.notes || '—'}</td>
+                      <td className="py-2.5 px-4 text-right">
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteRoom(r.id, r.name)}
+                          className="p-1.5 rounded border border-red-200 dark:border-red-900/60 text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30"
+                          title={`Delete ${r.name}`}
+                          aria-label={`Delete ${r.name}`}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </td>
                     </tr>
                   );
                 })}
@@ -755,6 +813,19 @@ export const BoqTemplatesView: React.FC<{
       setMsg(`Added ${res.added} template line items to selected BOQ.`);
     } catch (e: any) {
       setErr(e.message || 'Could not apply template (check if BOQ version is locked)');
+    }
+  };
+
+  const handleDeleteTemplate = async (templateId: string, name: string) => {
+    if (!window.confirm(`Delete BOQ template "${name}"?`)) return;
+    setMsg('');
+    setErr('');
+    try {
+      await apiFetch(`/api/boq-templates/${templateId}`, { method: 'DELETE' });
+      setMsg(`Template "${name}" deleted.`);
+      await loadData();
+    } catch (e: any) {
+      setErr(e.message || 'Failed to delete BOQ template');
     }
   };
 
@@ -1014,14 +1085,25 @@ export const BoqTemplatesView: React.FC<{
                 </h2>
                 <p className="text-slate-500 mt-0.5">{tpl.description}</p>
               </div>
-              <button
-                type="button"
-                onClick={() => handleApply(tpl.id)}
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#0F172A] dark:bg-[#2563EB] text-white font-semibold shrink-0"
-              >
-                <Layers className="w-3.5 h-3.5" />
-                <span>Apply to BOQ</span>
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => handleApply(tpl.id)}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#0F172A] dark:bg-[#2563EB] text-white font-semibold shrink-0"
+                >
+                  <Layers className="w-3.5 h-3.5" />
+                  <span>Apply to BOQ</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleDeleteTemplate(tpl.id, tpl.name)}
+                  className="p-1.5 rounded-lg border border-red-200 dark:border-red-900/60 text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30"
+                  title={`Delete template ${tpl.name}`}
+                  aria-label={`Delete template ${tpl.name}`}
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
 
             <div className="border-t border-slate-100 dark:border-slate-800 pt-2.5 space-y-1.5">
@@ -1116,6 +1198,17 @@ export const VariationsView: React.FC<{ openCreate?: boolean; createKey?: string
       await loadData();
     } catch (e: any) {
       setErr(e.message || `Failed to ${decision} variation order`);
+    }
+  };
+
+  const handleDeleteVo = async (id: string, voNum: string) => {
+    if (!window.confirm(`Delete variation order "${voNum}"? If approved, its budget and contract value changes will be reversed.`)) return;
+    setErr('');
+    try {
+      await apiFetch(`/api/variations/${id}`, { method: 'DELETE' });
+      await loadData();
+    } catch (e: any) {
+      setErr(e.message || 'Failed to delete variation order');
     }
   };
 
@@ -1286,6 +1379,15 @@ export const VariationsView: React.FC<{ openCreate?: boolean; createKey?: string
                       </button>
                     </>
                   )}
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteVo(v.id, v.voNumber)}
+                    className="inline-flex items-center p-1 rounded border border-red-200 dark:border-red-900/60 text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 align-middle"
+                    title={`Delete ${v.voNumber}`}
+                    aria-label={`Delete ${v.voNumber}`}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
                 </td>
               </tr>
             ))}
@@ -1363,6 +1465,17 @@ export const PurchaseOrdersView: React.FC<{ openCreate?: boolean; createKey?: st
       await loadData();
     } catch (err: any) {
       setPoErr(err.message || 'Failed to issue purchase order');
+    }
+  };
+
+  const handleDeletePo = async (id: string, poNumber: string) => {
+    if (!window.confirm(`Delete purchase order "${poNumber}"?`)) return;
+    setPoErr('');
+    try {
+      await apiFetch(`/api/purchase-orders/${id}`, { method: 'DELETE' });
+      await loadData();
+    } catch (err: any) {
+      setPoErr(err.message || 'Failed to delete purchase order');
     }
   };
 
@@ -1543,6 +1656,7 @@ export const PurchaseOrdersView: React.FC<{ openCreate?: boolean; createKey?: st
               <th className="py-3 px-4 font-semibold">Expected Delivery</th>
               <th className="py-3 px-4 font-semibold">Status</th>
               <th className="py-3 px-4 font-semibold text-right">Total Commitment</th>
+              <th className="py-3 px-4 font-semibold text-right">Action</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -1577,6 +1691,17 @@ export const PurchaseOrdersView: React.FC<{ openCreate?: boolean; createKey?: st
                 <td className="py-3 px-4 font-semibold">{po.status}</td>
                 <td className="py-3 px-4 text-right font-mono font-bold tabular-nums">
                   {formatBDT(po.totalAmount)}
+                </td>
+                <td className="py-3 px-4 text-right">
+                  <button
+                    type="button"
+                    onClick={() => handleDeletePo(po.id, po.poNumber)}
+                    className="p-1.5 rounded border border-red-200 dark:border-red-900/60 text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30"
+                    title={`Delete ${po.poNumber}`}
+                    aria-label={`Delete ${po.poNumber}`}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
                 </td>
               </tr>
             ))}
@@ -1642,6 +1767,17 @@ export const DocumentsView: React.FC<{ openCreate?: boolean; createKey?: string 
       await loadData();
     } catch (err: any) {
       setDocErr(err.message || 'Failed to save document');
+    }
+  };
+
+  const handleDeleteDoc = async (id: string, title: string) => {
+    if (!window.confirm(`Delete document record "${title}"?`)) return;
+    setDocErr('');
+    try {
+      await apiFetch(`/api/documents/${id}`, { method: 'DELETE' });
+      await loadData();
+    } catch (err: any) {
+      setDocErr(err.message || 'Failed to delete document');
     }
   };
 
@@ -1752,15 +1888,20 @@ export const DocumentsView: React.FC<{ openCreate?: boolean; createKey?: string 
                 <th className="py-3 px-4 font-semibold">Title &amp; File</th>
               <th className="py-3 px-4 font-semibold">Notes</th>
               <th className="py-3 px-4 font-semibold text-right">Logged</th>
+              <th className="py-3 px-4 font-semibold text-right">Action</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
             {docs.map((d) => (
               <tr key={d.id}>
                 <td className="py-3 px-4 font-mono text-[#2563EB]">
-                  <Link to={`/projects/${d.projectId}`} className="hover:underline">
-                    {d.projectCode} · <span className="font-sans text-slate-700 dark:text-slate-200">{d.projectName}</span>
-                  </Link>
+                  {d.projectId ? (
+                    <Link to={`/projects/${d.projectId}`} className="hover:underline">
+                      {d.projectCode} · <span className="font-sans text-slate-700 dark:text-slate-200">{d.projectName}</span>
+                    </Link>
+                  ) : (
+                    <span>{d.projectCode || '—'} · <span className="font-sans text-slate-700 dark:text-slate-200">{d.projectName || 'General'}</span></span>
+                  )}
                 </td>
                 <td className="py-3 px-4 font-semibold">{d.docType}</td>
                 <td className="py-3 px-4">
@@ -1780,6 +1921,17 @@ export const DocumentsView: React.FC<{ openCreate?: boolean; createKey?: string 
                 <td className="py-3 px-4 text-slate-500">{d.notes || '—'}</td>
                 <td className="py-3 px-4 text-right tabular-nums text-slate-400">
                   {new Date(d.createdAt).toLocaleDateString('en-GB')}
+                </td>
+                <td className="py-3 px-4 text-right">
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteDoc(d.id, d.title)}
+                    className="p-1.5 rounded border border-red-200 dark:border-red-900/60 text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30"
+                    title={`Delete ${d.title}`}
+                    aria-label={`Delete ${d.title}`}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
                 </td>
               </tr>
             ))}

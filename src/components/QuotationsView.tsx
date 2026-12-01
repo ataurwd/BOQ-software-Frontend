@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { Plus, Printer, Download, FileSpreadsheet, EyeOff } from 'lucide-react';
+import { Plus, Printer, Download, FileSpreadsheet, EyeOff, Trash2 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { formatBDT } from '../utils/accounting';
 import { downloadExcelReport, downloadPdfReport } from '../utils/exporters';
@@ -204,6 +204,21 @@ export const QuotationsView: React.FC<QuotationsViewProps> = ({
     }
   };
 
+  const handleDeleteQuotation = async (q: any) => {
+    if (!window.confirm(`Delete quotation "${q.quotationNumber}" and its line items and versions?`)) return;
+    setWorkflowMsg('');
+    setWorkflowErr('');
+    try {
+      await apiFetch(`/api/quotations/${q.id}`, { method: 'DELETE' });
+      const updated = await apiFetch('/api/quotations');
+      setQuotations(updated);
+      setSelected(updated.length > 0 ? updated[0] : null);
+      setWorkflowMsg(`Quotation ${q.quotationNumber} deleted.`);
+    } catch (err: any) {
+      setWorkflowErr(err.message || 'Failed to delete quotation');
+    }
+  };
+
   const handleExport = (type: 'pdf' | 'excel') => {
     if (!selected) return;
     const config = {
@@ -394,6 +409,15 @@ export const QuotationsView: React.FC<QuotationsViewProps> = ({
                   >
                     <Printer className="w-3.5 h-3.5" />
                     <span>Print A4</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteQuotation(selected)}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-red-200 dark:border-red-900/60 text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 text-xs font-semibold"
+                    title="Delete Quotation"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Delete</span>
                   </button>
                 </div>
               </div>

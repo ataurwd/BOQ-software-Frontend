@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { Plus } from 'lucide-react';
+import { Plus, Trash2 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { formatBDT } from '../utils/accounting';
 import { TableSkeleton } from './Skeleton';
@@ -52,6 +52,18 @@ export const DirectoryView: React.FC<DirectoryViewProps> = ({ entity, openCreate
       setError(err.message || `Failed to load ${entity}`);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleDelete = async (id: string, name: string) => {
+    const label = entity.slice(0, -1);
+    if (!window.confirm(`Delete ${label} "${name}"? Related records will remain intact cleanly unlinked.`)) return;
+    setError('');
+    try {
+      await apiFetch(`/api/${entity}/${id}`, { method: 'DELETE' });
+      await loadRows();
+    } catch (err: any) {
+      setError(err.message || `Failed to delete ${label}`);
     }
   };
 
@@ -183,8 +195,14 @@ export const DirectoryView: React.FC<DirectoryViewProps> = ({ entity, openCreate
         </div>
       )}
 
+      {error && !showAdd && (
+        <div className="p-3 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-800 text-xs text-red-700 dark:text-red-300">
+          {error}
+        </div>
+      )}
+
       {loading ? (
-        <TableSkeleton rows={6} cols={entity === 'clients' ? 6 : 8} />
+        <TableSkeleton rows={6} cols={entity === 'clients' ? 7 : 10} />
       ) : (
       <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-x-auto">
         <table className="w-full text-left border-collapse text-xs">
@@ -205,12 +223,13 @@ export const DirectoryView: React.FC<DirectoryViewProps> = ({ entity, openCreate
                   <th className="py-3 px-4 text-right">Balance Due</th>
                 </>
               )}
+              <th className="py-3 px-4 text-right">Action</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
             {rows.length === 0 ? (
               <tr>
-                <td colSpan={entity === 'clients' ? 6 : 9} className="py-8 text-center text-slate-400">
+                <td colSpan={entity === 'clients' ? 7 : 10} className="py-8 text-center text-slate-400">
                   No {entity} recorded yet. Click Add {entity.slice(0, -1)} to create one.
                 </td>
               </tr>
@@ -244,6 +263,18 @@ export const DirectoryView: React.FC<DirectoryViewProps> = ({ entity, openCreate
                       <td className="py-3 px-4 text-right font-mono font-bold text-red-600 tabular-nums">{formatBDT(r.balanceDue || 0)}</td>
                     </>
                   )}
+                  <td className="py-3 px-4 text-right">
+                    <button
+                      type="button"
+                      onClick={() => handleDelete(r.id, r.name)}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded border border-red-200 dark:border-red-900/60 text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30"
+                      title={`Delete ${r.name}`}
+                      aria-label={`Delete ${r.name}`}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Delete</span>
+                    </button>
+                  </td>
                 </tr>
               ))
             )}

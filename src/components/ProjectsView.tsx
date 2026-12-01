@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { Plus, ArrowLeft, CheckCircle2, FileText, MapPin, ExternalLink } from 'lucide-react';
+import { Plus, ArrowLeft, CheckCircle2, FileText, MapPin, ExternalLink, Trash2 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { formatBDT } from '../utils/accounting';
 import { CardGridSkeleton, DetailWorkspaceSkeleton } from './Skeleton';
@@ -275,6 +275,68 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
     }
   };
 
+  const handleDeleteProject = async (projectId: string, projectName: string) => {
+    if (!window.confirm(`Delete project "${projectName}" and its rooms, variations, and attached documents? Linked BOQs, quotations, expenses, and invoices will be unlinked rather than erased.`)) {
+      return;
+    }
+    setError('');
+    try {
+      await apiFetch(`/api/projects/${projectId}`, { method: 'DELETE' });
+      await loadList();
+      if (selectedProjectId === projectId) {
+        onSelectProject(null);
+      }
+    } catch (err: any) {
+      setError(err.message || 'Failed to delete project');
+    }
+  };
+
+  const handleDeleteRoom = async (roomId: string, roomNameLabel: string) => {
+    if (!selectedProjectId) return;
+    if (!window.confirm(`Delete room "${roomNameLabel}"?`)) return;
+    setError('');
+    try {
+      await apiFetch(`/api/projects/${selectedProjectId}/rooms/${roomId}`, { method: 'DELETE' });
+      await loadWorkspace(selectedProjectId);
+    } catch (err: any) {
+      setError(err.message || 'Failed to delete room');
+    }
+  };
+
+  const handleDeleteDoc = async (docId: string, title: string) => {
+    if (!window.confirm(`Delete document record "${title}"?`)) return;
+    setError('');
+    try {
+      await apiFetch(`/api/documents/${docId}`, { method: 'DELETE' });
+      if (selectedProjectId) await loadWorkspace(selectedProjectId);
+    } catch (err: any) {
+      setError(err.message || 'Failed to delete document');
+    }
+  };
+
+  const handleDeleteVo = async (voId: string, title: string) => {
+    if (!window.confirm(`Delete variation order "${title}"? If approved, its budget and contract adjustment will be reversed.`)) return;
+    setError('');
+    try {
+      await apiFetch(`/api/variations/${voId}`, { method: 'DELETE' });
+      if (selectedProjectId) await loadWorkspace(selectedProjectId);
+      await loadList();
+    } catch (err: any) {
+      setError(err.message || 'Failed to delete variation order');
+    }
+  };
+
+  const handleDeleteBoq = async (boqId: string, boqCode: string) => {
+    if (!window.confirm(`Delete BOQ schedule "${boqCode}" and all its versions?`)) return;
+    setError('');
+    try {
+      await apiFetch(`/api/boqs/${boqId}`, { method: 'DELETE' });
+      if (selectedProjectId) await loadWorkspace(selectedProjectId);
+    } catch (err: any) {
+      setError(err.message || 'Failed to delete BOQ schedule');
+    }
+  };
+
   // Workspace view for selected project
   if (selectedProjectId && !workspace) {
     return <DetailWorkspaceSkeleton />;
@@ -348,6 +410,15 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                 </option>
               ))}
             </select>
+            <button
+              type="button"
+              onClick={() => handleDeleteProject(p.id, p.name)}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-red-200 dark:border-red-900/60 text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 text-xs font-semibold"
+              title="Delete Project"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Delete</span>
+            </button>
           </div>
         </div>
 
@@ -474,12 +545,23 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
               </div>
               <div className="grid sm:grid-cols-3 gap-3">
                 {(workspace.rooms || []).map((r: any) => (
-                  <div key={r.id} className="p-3.5 rounded-lg border border-slate-200 dark:border-slate-800">
-                    <div className="font-semibold text-sm">{r.name}</div>
-                    <div className="text-xs text-slate-500 mt-1">
-                      {r.floorLevel} · <span className="font-mono">{Number(r.areaSft)} SFT</span>
+                  <div key={r.id} className="p-3.5 rounded-lg border border-slate-200 dark:border-slate-800 flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-semibold text-sm">{r.name}</div>
+                      <div className="text-xs text-slate-500 mt-1">
+                        {r.floorLevel} · <span className="font-mono">{Number(r.areaSft)} SFT</span>
+                      </div>
+                      {r.notes && <div className="text-[11px] text-slate-400 mt-1">{r.notes}</div>}
                     </div>
-                    {r.notes && <div className="text-[11px] text-slate-400 mt-1">{r.notes}</div>}
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteRoom(r.id, r.name)}
+                      className="p-1 text-red-500 hover:text-red-700 hover:bg-red-50 dark:hover:bg-red-950/30 rounded shrink-0"
+                      title="Delete room"
+                      aria-label={`Delete room ${r.name}`}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
                   </div>
                 ))}
               </div>
@@ -498,17 +580,28 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                 </Link>
               </div>
               {(workspace.boqs || []).map((b: any) => (
-                <div key={b.id} className="flex items-center justify-between p-3.5 rounded-lg border border-slate-200 dark:border-slate-800">
+                <div key={b.id} className="flex items-center justify-between gap-3 p-3.5 rounded-lg border border-slate-200 dark:border-slate-800">
                   <div>
                     <div className="font-mono text-xs text-[#2563EB] font-semibold">{b.boqCode}</div>
                     <div className="font-semibold text-sm">{b.title}</div>
                   </div>
-                  <Link
-                    to={`/boqs/${b.id}`}
-                    className="px-3.5 py-1.5 rounded-lg bg-[#0F172A] dark:bg-[#2563EB] text-white text-xs font-semibold"
-                  >
-                    Open BOQ Sheet
-                  </Link>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteBoq(b.id, b.boqCode)}
+                      className="p-1.5 rounded-lg border border-red-200 dark:border-red-900/60 text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30"
+                      title="Delete BOQ schedule"
+                      aria-label={`Delete BOQ ${b.boqCode}`}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                    <Link
+                      to={`/boqs/${b.id}`}
+                      className="px-3.5 py-1.5 rounded-lg bg-[#0F172A] dark:bg-[#2563EB] text-white text-xs font-semibold"
+                    >
+                      Open BOQ Sheet
+                    </Link>
+                  </div>
                 </div>
               ))}
             </div>
@@ -644,11 +737,22 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                         {d.notes && <div className="text-[11px] text-slate-400 truncate">{d.notes}</div>}
                       </div>
                     </div>
-                    {d.fileUrl && (
-                      <a href={d.fileUrl} target="_blank" rel="noreferrer" className="text-[#2563EB] shrink-0" aria-label={`Open ${d.title}`}>
-                        <ExternalLink className="w-3.5 h-3.5" />
-                      </a>
-                    )}
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {d.fileUrl && (
+                        <a href={d.fileUrl} target="_blank" rel="noreferrer" className="text-[#2563EB] shrink-0" aria-label={`Open ${d.title}`}>
+                          <ExternalLink className="w-3.5 h-3.5" />
+                        </a>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteDoc(d.id, d.title)}
+                        className="p-1 text-red-500 hover:text-red-700 hover:bg-red-50 dark:hover:bg-red-950/30 rounded"
+                        title="Delete document"
+                        aria-label={`Delete ${d.title}`}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -719,6 +823,15 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                           <span>Approve</span>
                         </button>
                       )}
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteVo(v.id, v.title)}
+                        className="p-1.5 rounded border border-red-200 dark:border-red-900/60 text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30"
+                        title="Delete variation"
+                        aria-label={`Delete ${v.voNumber}`}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
                     </div>
                   </div>
                 ))}
@@ -843,16 +956,27 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                   </div>
                 </div>
               </div>
-              <div className="px-4 py-3 border-t border-slate-100 dark:border-slate-800 flex justify-between items-center">
+              <div className="px-4 py-3 border-t border-slate-100 dark:border-slate-800 flex justify-between items-center gap-2">
                 <Link to="/clients" className="text-xs text-slate-500 truncate hover:text-[#2563EB] hover:underline">
                   {p.clientName || 'Direct Client'}
                 </Link>
-                <Link
-                  to={`/projects/${p.id}`}
-                  className="px-3 py-1.5 rounded-lg bg-[#0F172A] dark:bg-[#2563EB] text-white text-xs font-semibold hover:opacity-90"
-                >
-                  Open Workspace
-                </Link>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteProject(p.id, p.name)}
+                    className="p-1.5 rounded-lg border border-red-200 dark:border-red-900/60 text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30"
+                    title="Delete project"
+                    aria-label={`Delete ${p.name}`}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                  <Link
+                    to={`/projects/${p.id}`}
+                    className="px-3 py-1.5 rounded-lg bg-[#0F172A] dark:bg-[#2563EB] text-white text-xs font-semibold hover:opacity-90"
+                  >
+                    Open Workspace
+                  </Link>
+                </div>
               </div>
             </div>
           ))}

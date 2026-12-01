@@ -4,6 +4,7 @@ import { Printer, Download, FileSpreadsheet, Lock, Eye } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { formatBDT } from '../utils/accounting';
 import { downloadExcelReport, downloadPdfReport } from '../utils/exporters';
+import { hasPermission } from '../utils/rbac';
 import { TableSkeleton } from './Skeleton';
 
 interface ReportMeta {
@@ -38,7 +39,11 @@ const REPORT_CATALOG: ReportMeta[] = [
   { id: 'annual_summary', code: 'RPT-20', title: 'Annual Business Summary', category: 'Financial Accounting', audience: 'Internal Confidential', orientation: 'landscape' },
 ];
 
-export const ReportsView: React.FC<{ company: any; permissions: string[] }> = ({ company, permissions }) => {
+export const ReportsView: React.FC<{ company: any; permissions: string[]; roleCode?: string }> = ({
+  company,
+  permissions,
+  roleCode,
+}) => {
   const [searchParams, setSearchParams] = useSearchParams();
   const [selectedId, setSelectedId] = useState<string>(searchParams.get('report') || 'detailed_boq');
   const [projectId, setProjectId] = useState<string>(searchParams.get('projectId') || 'all');
@@ -47,7 +52,7 @@ export const ReportsView: React.FC<{ company: any; permissions: string[] }> = ({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  const canViewInternal = permissions.includes('reports.financial');
+  const canViewInternal = hasPermission(permissions, 'reports.financial', roleCode);
 
   useEffect(() => {
     const rParam = searchParams.get('report');
