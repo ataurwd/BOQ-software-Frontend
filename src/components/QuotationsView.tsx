@@ -41,10 +41,10 @@ export const QuotationsView: React.FC<QuotationsViewProps> = ({
     boqVersionId: '',
     quotationType: 'Detailed Item-Wise',
     discountAmount: '0',
-    designFee: '50000',
-    transportFee: '15000',
+    designFee: '0',
+    transportFee: '0',
     installationFee: '0',
-    taxRate: '7.5',
+    taxRate: '0',
     taxInclusive: false,
     exposeInternalCost: false,
     terms: '',
@@ -71,7 +71,11 @@ export const QuotationsView: React.FC<QuotationsViewProps> = ({
   };
 
   const loadData = async () => {
-    const [qRows, bRows] = await Promise.all([apiFetch('/api/quotations'), apiFetch('/api/boqs')]);
+    const [qRows, bRows, settingsRes] = await Promise.all([
+      apiFetch('/api/quotations'),
+      apiFetch('/api/boqs'),
+      apiFetch('/api/settings').catch(() => null),
+    ]);
     setQuotations(qRows);
     setBoqs(bRows);
     if (initialQuotationId) {
@@ -80,15 +84,29 @@ export const QuotationsView: React.FC<QuotationsViewProps> = ({
     } else if (!selected && qRows.length > 0) {
       setSelected(qRows[0]);
     }
-    if (bRows.length > 0 && (!form.boqId || initialProjectId)) {
-      const preferred =
-        (initialProjectId ? bRows.find((b: any) => b.projectId === initialProjectId) : null) || bRows[0];
-      setForm((f) => ({
-        ...f,
-        boqId: preferred.id,
-        boqVersionId: preferred.activeVersionId || preferred.versions?.[0]?.id || '',
-      }));
-    }
+    const dbSettings = settingsRes?.settings;
+    const preferred =
+      bRows.length > 0 && (!form.boqId || initialProjectId)
+        ? (initialProjectId ? bRows.find((b: any) => b.projectId === initialProjectId) : null) || bRows[0]
+        : null;
+    setForm((f) => ({
+      ...f,
+      ...(preferred
+        ? {
+            boqId: preferred.id,
+            boqVersionId: preferred.activeVersionId || preferred.versions?.[0]?.id || '',
+          }
+        : {}),
+      ...(dbSettings
+        ? {
+            taxRate: f.taxRate === '0' ? String(dbSettings.defaultTaxRate ?? '0') : f.taxRate,
+            taxInclusive: f.taxInclusive || Boolean(dbSettings.taxInclusive),
+            terms: f.terms || String(dbSettings.termsAndConditions || ''),
+            warranty: f.warranty || String(dbSettings.warrantyText || ''),
+            exclusions: f.exclusions || String(dbSettings.exclusionsText || ''),
+          }
+        : {}),
+    }));
   };
 
   useEffect(() => {
@@ -391,7 +409,7 @@ export const QuotationsView: React.FC<QuotationsViewProps> = ({
                 <div className="space-y-1">
                   <BoqWizLogo size={32} showWordmark={false} />
                   <h2 className="font-display text-lg font-bold text-[#0F172A] dark:text-white pt-1">
-                    {company?.name || 'Dhaka Atelier & Interiors Ltd.'}
+                    {company?.name || 'BOQ WIZ'}
                   </h2>
                   <p className="text-xs text-slate-500">{company?.address}</p>
                   <p className="text-xs text-slate-500 font-mono">

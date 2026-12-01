@@ -4,37 +4,6 @@ import { Plus, ArrowLeft, CheckCircle2, FileText, MapPin, ExternalLink } from 'l
 import { apiFetch } from '../lib/api';
 import { formatBDT } from '../utils/accounting';
 
-const PROJECT_TYPES = [
-  'Residential',
-  'Apartment',
-  'Duplex',
-  'Triplex',
-  'Commercial',
-  'Corporate office',
-  'Restaurant',
-  'Café',
-  'Food court',
-  'Hotel and hospitality',
-  'Hospital',
-  'Clinic',
-  'Dental clinic',
-  'Retail showroom',
-  'Institutional',
-];
-
-const PROJECT_STATUSES = [
-  'Inquiry',
-  'Site Measurement',
-  'Design',
-  'BOQ Preparation',
-  'Quotation Submitted',
-  'Approved',
-  'Execution',
-  'Completed',
-  'Handover',
-  'Archived',
-];
-
 interface ProjectsViewProps {
   selectedProjectId?: string | null;
   openCreate?: boolean;
@@ -57,6 +26,8 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
   const [searchParams, setSearchParams] = useSearchParams();
   const [projects, setProjects] = useState<any[]>([]);
   const [clients, setClients] = useState<any[]>([]);
+  const [projectTypes, setProjectTypes] = useState<string[]>([]);
+  const [projectStatuses, setProjectStatuses] = useState<string[]>([]);
   const [workspace, setWorkspace] = useState<any>(null);
   const [activeTab, setActiveTab] = useState<string>(searchParams.get('tab') || 'Overview');
   const [loading, setLoading] = useState(true);
@@ -68,13 +39,13 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
     name: '',
     clientId: '',
     address: '',
-    projectType: 'Apartment',
-    totalAreaSft: '2200',
-    estimatedBudget: '1200000',
-    approvedContractValue: '1650000',
+    projectType: '',
+    totalAreaSft: '',
+    estimatedBudget: '',
+    approvedContractValue: '',
     startDate: new Date().toISOString().slice(0, 10),
     expectedCompletionDate: '',
-    status: 'BOQ Preparation',
+    status: '',
     description: '',
   });
 
@@ -131,12 +102,23 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
   const loadList = async () => {
     setLoading(true);
     try {
-      const [pRows, cRows] = await Promise.all([apiFetch('/api/projects'), apiFetch('/api/clients')]);
+      const [pRows, cRows, lookupRes] = await Promise.all([
+        apiFetch('/api/projects'),
+        apiFetch('/api/clients'),
+        apiFetch('/api/lookups').catch(() => ({ projectTypes: [], projectStatuses: [] })),
+      ]);
       setProjects(pRows);
       setClients(cRows);
-      if (cRows.length > 0 && !form.clientId) {
-        setForm((f) => ({ ...f, clientId: cRows[0].id }));
-      }
+      const types: string[] = lookupRes?.projectTypes || [];
+      const statuses: string[] = lookupRes?.projectStatuses || [];
+      setProjectTypes(types);
+      setProjectStatuses(statuses);
+      setForm((f) => ({
+        ...f,
+        clientId: f.clientId || (cRows.length > 0 ? cRows[0].id : ''),
+        projectType: f.projectType || types.find((t) => t === 'Apartment') || types[0] || '',
+        status: f.status || statuses.find((s) => s === 'BOQ Preparation') || statuses[0] || '',
+      }));
     } finally {
       setLoading(false);
     }
@@ -168,11 +150,23 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
         method: 'POST',
         body: JSON.stringify({
           ...form,
+          totalAreaSft: form.totalAreaSft || '0',
+          estimatedBudget: form.estimatedBudget || '0',
+          approvedContractValue: form.approvedContractValue || '0',
           clientId: form.clientId || null,
         }),
       });
       setShowCreate(false);
-      setForm({ ...form, name: '', address: '', expectedCompletionDate: '', description: '' });
+      setForm({
+        ...form,
+        name: '',
+        address: '',
+        totalAreaSft: '',
+        estimatedBudget: '',
+        approvedContractValue: '',
+        expectedCompletionDate: '',
+        description: '',
+      });
       await loadList();
       onSelectProject(created.id);
     } catch (err: any) {
@@ -343,7 +337,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
               onChange={(e) => handleStatusChange(e.target.value)}
               className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
             >
-              {PROJECT_STATUSES.map((s) => (
+              {(projectStatuses.length > 0 ? projectStatuses : [p.status].filter(Boolean)).map((s) => (
                 <option key={s} value={s}>
                   {s}
                 </option>
@@ -910,7 +904,8 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                   onChange={(e) => setForm({ ...form, projectType: e.target.value })}
                   className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
                 >
-                  {PROJECT_TYPES.map((pt) => (
+                  {projectTypes.length === 0 && <option value="">Select type</option>}
+                  {projectTypes.map((pt) => (
                     <option key={pt} value={pt}>
                       {pt}
                     </option>
@@ -929,6 +924,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                 <label className="block font-semibold mb-1">Total Area (SFT)</label>
                 <input
                   type="number"
+                  placeholder="0"
                   value={form.totalAreaSft}
                   onChange={(e) => setForm({ ...form, totalAreaSft: e.target.value })}
                   className="w-full px-3 py-2 font-mono rounded-lg border border-slate-200 dark:border-slate-700 bg-transparent"
@@ -938,6 +934,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                 <label className="block font-semibold mb-1">Estimated Cost Budget (BDT)</label>
                 <input
                   type="number"
+                  placeholder="0"
                   value={form.estimatedBudget}
                   onChange={(e) => setForm({ ...form, estimatedBudget: e.target.value })}
                   className="w-full px-3 py-2 font-mono rounded-lg border border-slate-200 dark:border-slate-700 bg-transparent"
@@ -947,6 +944,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                 <label className="block font-semibold mb-1">Contract Value (BDT)</label>
                 <input
                   type="number"
+                  placeholder="0"
                   value={form.approvedContractValue}
                   onChange={(e) => setForm({ ...form, approvedContractValue: e.target.value })}
                   className="w-full px-3 py-2 font-mono rounded-lg border border-slate-200 dark:border-slate-700 bg-transparent"
@@ -959,7 +957,8 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                   onChange={(e) => setForm({ ...form, status: e.target.value })}
                   className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
                 >
-                  {PROJECT_STATUSES.map((s) => (
+                  {projectStatuses.length === 0 && <option value="">Select status</option>}
+                  {projectStatuses.map((s) => (
                     <option key={s} value={s}>
                       {s}
                     </option>

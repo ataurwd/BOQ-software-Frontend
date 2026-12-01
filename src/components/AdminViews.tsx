@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Plus, Shield, Save, Ruler, Keyboard, CheckCircle2 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
-import { SYSTEM_ROLES } from '../utils/rbac';
+import { RoleDefinition } from '../utils/rbac';
 
 /* -------------------------------------------------------------------------- */
 /* 1. RECENT ACTIVITIES & AUDIT HISTORY                                       */
@@ -106,19 +106,26 @@ export const HistoryView: React.FC<{ mode: 'recent' | 'history' | 'audit' }> = (
 /* -------------------------------------------------------------------------- */
 export const UsersView: React.FC = () => {
   const [members, setMembers] = useState<any[]>([]);
+  const [roles, setRoles] = useState<RoleDefinition[]>([]);
   const [showInvite, setShowInvite] = useState(false);
   const [form, setForm] = useState({
     fullName: '',
     email: '',
-    roleCode: 'estimator',
-    department: 'Quantity Surveying',
+    roleCode: '',
+    department: '',
     password: '',
   });
   const [msg, setMsg] = useState('');
 
   const loadMembers = async () => {
-    const rows = await apiFetch('/api/users');
-    setMembers(rows);
+    const [rows, roleRows] = await Promise.all([apiFetch('/api/users'), apiFetch('/api/roles')]);
+    setMembers(rows || []);
+    setRoles(roleRows || []);
+    setForm((prev) =>
+      prev.roleCode || !roleRows?.length
+        ? prev
+        : { ...prev, roleCode: roleRows.find((r: any) => r.code === 'estimator')?.code || roleRows[0].code }
+    );
   };
 
   useEffect(() => {
@@ -133,7 +140,8 @@ export const UsersView: React.FC = () => {
       body: JSON.stringify(form),
     });
     setShowInvite(false);
-    setForm({ fullName: '', email: '', roleCode: 'estimator', department: 'Quantity Surveying', password: '' });
+    const defaultRole = roles.find((r) => r.code === 'estimator')?.code || roles[0]?.code || '';
+    setForm({ fullName: '', email: '', roleCode: defaultRole, department: '', password: '' });
     setMsg('Team member invited and assigned role.');
     await loadMembers();
   };
@@ -154,7 +162,7 @@ export const UsersView: React.FC = () => {
             Team, Employees &amp; Role-Based Access Control
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            9 granular security roles isolating confidential company margins, general ledger, and employee records.
+            {roles.length} security roles isolating confidential company margins, general ledger, and employee records.
           </p>
         </div>
         <button
@@ -196,7 +204,7 @@ export const UsersView: React.FC = () => {
             onChange={(e) => setForm({ ...form, roleCode: e.target.value })}
             className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
           >
-            {SYSTEM_ROLES.map((r) => (
+            {roles.map((r) => (
               <option key={r.code} value={r.code}>
                 {r.name}
               </option>
@@ -254,7 +262,7 @@ export const UsersView: React.FC = () => {
                     onChange={(e) => handleRoleChange(m.membershipId, e.target.value)}
                     className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
                   >
-                    {SYSTEM_ROLES.map((r) => (
+                    {roles.map((r) => (
                       <option key={r.code} value={r.code}>
                         {r.name}
                       </option>
@@ -276,7 +284,7 @@ export const UsersView: React.FC = () => {
           <span>RBAC Roles Summary</span>
         </h2>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
-          {SYSTEM_ROLES.map((r) => (
+          {roles.map((r) => (
             <div key={r.code} className="p-3 rounded-lg border border-slate-200 dark:border-slate-800">
               <div className="font-semibold text-[#0F172A] dark:text-white">{r.name}</div>
               <div className="text-slate-500 mt-0.5">{r.description}</div>

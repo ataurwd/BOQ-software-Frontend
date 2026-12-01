@@ -49,7 +49,7 @@ import {
 import { apiFetch, setAuthToken } from './lib/api';
 import { buildRoute, resolveLocation } from './routes';
 import { Lang, t } from './utils/i18n';
-import { roleHasPermission } from './utils/rbac';
+import { hasPermission } from './utils/rbac';
 import { BoqWizLogo } from './components/BoqWizLogo';
 import { AuthScreen } from './components/AuthScreen';
 import { QuickCalculatorModal, CalculatorTransferPayload } from './components/QuickCalculatorModal';
@@ -289,7 +289,7 @@ export default function App() {
 
   const visibleNavItems = useMemo(() => {
     if (!user) return [];
-    return NAV_ITEMS.filter((item) => !item.permission || roleHasPermission(user.roleCode, item.permission));
+    return NAV_ITEMS.filter((item) => !item.permission || hasPermission(user.permissions, item.permission));
   }, [user]);
 
   const groupedNav = useMemo(() => {
@@ -666,7 +666,7 @@ export default function App() {
           {activePage === 'quotations' && (
             <QuotationsView
               company={company}
-              canExposeCost={roleHasPermission(user.roleCode, 'quotations.expose_cost')}
+              canExposeCost={hasPermission(user.permissions, 'quotations.expose_cost')}
               openCreate={routeInfo.isNew}
               createKey={createKey}
               initialQuotationId={routeInfo.quotationId}

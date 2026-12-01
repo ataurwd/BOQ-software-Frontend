@@ -338,7 +338,7 @@ export const BoqEditorView: React.FC<BoqEditorViewProps> = ({
         localId: `calc-${Date.now()}`,
         slNumber: rows.length + 1,
         itemCode: `ITM-${String(rows.length + 1).padStart(2, '0')}`,
-        workCategory: 'Kitchen upper cabinet',
+        workCategory: categories[0]?.name || 'General Work',
         location: 'Main Zone',
         description: pendingCalcTransfer.description,
         calcMethod: pendingCalcTransfer.calcMethod,
@@ -397,12 +397,12 @@ export const BoqEditorView: React.FC<BoqEditorViewProps> = ({
         localId: `new-${Date.now()}-${idx}`,
         slNumber: idx,
         itemCode: `ITM-${String(idx).padStart(2, '0')}`,
-        workCategory: 'Kitchen upper cabinet',
-        location: 'Main Kitchen',
-        description: 'Custom joinery or interior work',
+        workCategory: categories[0]?.name || 'General Work',
+        location: 'Main Zone',
+        description: '',
         calcMethod: 'face_area',
-        lengthInput: '9.4',
-        widthHeightInput: '5.11',
+        lengthInput: '0',
+        widthHeightInput: '0',
         depthInput: '0',
         quantity: 1,
         unit: 'SFT',
@@ -411,9 +411,9 @@ export const BoqEditorView: React.FC<BoqEditorViewProps> = ({
         wastagePct: 5,
         costingMode: 'detailed',
         allInclusiveRate: 0,
-        materialRate: 850,
-        labourRate: 300,
-        sellingRate: 1500,
+        materialRate: 0,
+        labourRate: 0,
+        sellingRate: 0,
         isManualOverride: false,
         overrideReason: '',
         customFormula: '',
@@ -1440,7 +1440,7 @@ export const BoqEditorView: React.FC<BoqEditorViewProps> = ({
                 required
                 value={newBoqTitle}
                 onChange={(e) => setNewBoqTitle(e.target.value)}
-                placeholder="e.g. Banani HQ — Carpentry & Joinery BOQ"
+                placeholder="e.g. Carpentry & Joinery BOQ"
                 className="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
               />
             </div>
@@ -1584,7 +1584,7 @@ export const BoqEditorView: React.FC<BoqEditorViewProps> = ({
               rows={6}
               value={pasteText}
               onChange={(e) => setPasteText(e.target.value)}
-              placeholder="KUC-10,Kitchen upper cabinet,Kitchen,Upper Cabinet,9.4,5.11,1,SFT,850,300,1500"
+              placeholder="ITM-01,Work Category,Location,Description,10.0,8.0,1,SFT,0,0,0"
               className="w-full p-3 text-xs font-mono rounded-lg border border-slate-200 dark:border-slate-700 bg-transparent"
             />
             <div className="flex justify-end gap-2">

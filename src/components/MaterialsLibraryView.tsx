@@ -28,20 +28,20 @@ export const MaterialsLibraryView: React.FC<MaterialsLibraryViewProps> = ({ mode
   const [matForm, setMatForm] = useState({
     code: '',
     name: '',
-    categoryName: 'Plywood & Boards',
+    categoryName: '',
     brand: '',
-    origin: 'Bangladesh',
-    grade: 'BWP Marine',
-    thickness: '18mm',
+    origin: '',
+    grade: '',
+    thickness: '',
     unit: 'SFT',
     specification: '',
-    purchaseRate: '850',
-    labourRate: '300',
+    purchaseRate: '0',
+    labourRate: '0',
     installationRate: '0',
     transportCost: '0',
-    recommendedSellingRate: '1500',
-    minSellingRate: '1350',
-    markupPct: '25',
+    recommendedSellingRate: '0',
+    minSellingRate: '0',
+    markupPct: '0',
     supplierId: '',
   });
 
@@ -53,29 +53,29 @@ export const MaterialsLibraryView: React.FC<MaterialsLibraryViewProps> = ({ mode
     transportCost: '0',
     recommendedSellingRate: '',
     minSellingRate: '0',
-    markupPct: '25',
+    markupPct: '0',
     reason: 'Updated supplier quotation',
   });
 
   const [catForm, setCatForm] = useState({
     code: '',
     name: '',
-    groupName: 'Furniture and Joinery',
+    groupName: '',
     defaultCalcMethod: 'face_area',
     defaultUnit: 'SFT',
     description: '',
   });
 
   const [recipeForm, setRecipeForm] = useState({
-    workCategory: 'Kitchen upper cabinet',
+    workCategory: '',
     name: '',
     outputUnit: 'SFT',
     description: '',
     items: [
       {
-        materialName: '18mm Marine BWP Plywood',
+        materialName: '',
         unit: 'Sheet',
-        qtyPerOutputUnit: '0.035',
+        qtyPerOutputUnit: '',
         wastagePct: '5',
       },
     ],
@@ -123,9 +123,22 @@ export const MaterialsLibraryView: React.FC<MaterialsLibraryViewProps> = ({ mode
       setCategories(cRows);
       setSuppliers(sRows);
       setRecipes(rRows);
-      if (sRows.length > 0 && !matForm.supplierId) {
-        setMatForm((f) => ({ ...f, supplierId: sRows[0].id }));
-      }
+      setMatForm((f) => ({
+        ...f,
+        supplierId: f.supplierId || (sRows.length > 0 ? sRows[0].id : ''),
+        categoryName: f.categoryName || (cRows.length > 0 ? cRows[0].name : ''),
+      }));
+      setCatForm((f) => ({
+        ...f,
+        groupName: f.groupName || (cRows.length > 0 ? cRows[0].groupName || '' : ''),
+      }));
+      setRecipeForm((f) => ({
+        ...f,
+        workCategory: f.workCategory || (cRows.length > 0 ? cRows[0].name : ''),
+        items: f.items.map((it, idx) =>
+          idx === 0 && !it.materialName && mRows.length > 0 ? { ...it, materialName: mRows[0].name } : it
+        ),
+      }));
     } catch (err: any) {
       setError(err.message || 'Failed to load material library');
     }

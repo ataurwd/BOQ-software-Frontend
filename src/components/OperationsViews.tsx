@@ -638,6 +638,7 @@ export const BoqTemplatesView: React.FC<{
 }> = ({ openCreate, createKey }) => {
   const [templates, setTemplates] = useState<any[]>([]);
   const [boqs, setBoqs] = useState<any[]>([]);
+  const [projectTypes, setProjectTypes] = useState<string[]>([]);
   const [targetBoqId, setTargetBoqId] = useState('');
   const [showAdd, setShowAdd] = useState(Boolean(openCreate));
   const [msg, setMsg] = useState('');
@@ -649,32 +650,43 @@ export const BoqTemplatesView: React.FC<{
 
   const [form, setForm] = useState({
     name: '',
-    projectType: 'Apartment',
+    projectType: '',
     description: '',
     items: [
       {
         itemCode: 'TPL-01',
-        workCategory: 'Kitchen upper cabinet',
-        location: 'Main Kitchen',
-        description: '18mm BWP Marine Plywood Cabinet w/ Laminate',
+        workCategory: '',
+        location: '',
+        description: '',
         calcMethod: 'face_area',
         unit: 'SFT',
         wastagePct: '5',
-        materialRate: '850',
-        labourRate: '300',
-        sellingRate: '1500',
+        materialRate: '0',
+        labourRate: '0',
+        sellingRate: '0',
       },
     ],
   });
 
   const loadData = async () => {
-    const [tRows, bRows] = await Promise.all([
+    const [tRows, bRows, lookupRes, catRows] = await Promise.all([
       apiFetch('/api/boq-templates'),
       apiFetch('/api/boqs'),
+      apiFetch('/api/lookups').catch(() => ({ projectTypes: [] })),
+      apiFetch('/api/categories').catch(() => []),
     ]);
     setTemplates(tRows);
     setBoqs(bRows);
+    const pTypes: string[] = lookupRes?.projectTypes || [];
+    setProjectTypes(pTypes);
     if (!targetBoqId && bRows.length > 0) setTargetBoqId(bRows[0].id);
+    setForm((f) => ({
+      ...f,
+      projectType: f.projectType || pTypes[0] || '',
+      items: f.items.map((it, i) =>
+        i === 0 && !it.workCategory && catRows?.length > 0 ? { ...it, workCategory: catRows[0].name } : it
+      ),
+    }));
   };
 
   useEffect(() => {
@@ -790,7 +802,7 @@ export const BoqTemplatesView: React.FC<{
               required
               value={form.name}
               onChange={(e) => setForm({ ...form, name: e.target.value })}
-              placeholder="Template Name (e.g. Dhaka Duplex Joinery Pack) *"
+              placeholder="Template Name *"
               className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-transparent"
             />
             <select
@@ -798,11 +810,12 @@ export const BoqTemplatesView: React.FC<{
               onChange={(e) => setForm({ ...form, projectType: e.target.value })}
               className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
             >
-              <option>Apartment</option>
-              <option>Duplex</option>
-              <option>Corporate office</option>
-              <option>Retail showroom</option>
-              <option>Restaurant</option>
+              {projectTypes.length === 0 && <option value="">Select project type</option>}
+              {projectTypes.map((pt) => (
+                <option key={pt} value={pt}>
+                  {pt}
+                </option>
+              ))}
             </select>
             <input
               value={form.description}
@@ -1273,7 +1286,7 @@ export const PurchaseOrdersView: React.FC<{ openCreate?: boolean; createKey?: st
     supplierId: '',
     expectedDate: '',
     notes: '',
-    items: [{ description: '18mm Marine BWP Plywood', unit: 'SFT', quantity: '100', unitRate: '820' }],
+    items: [{ description: '', unit: 'SFT', quantity: '1', unitRate: '0' }],
   });
 
   const loadData = async () => {

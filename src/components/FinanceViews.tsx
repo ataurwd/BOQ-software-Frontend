@@ -31,6 +31,7 @@ export const ExpensesView: React.FC<{
   const [projects, setProjects] = useState<any[]>([]);
   const [suppliers, setSuppliers] = useState<any[]>([]);
   const [contractors, setContractors] = useState<any[]>([]);
+  const [expenseCategories, setExpenseCategories] = useState<any[]>([]);
   const [filterStatus, setFilterStatus] = useState<string>('ALL');
   const [filterProjectId, setFilterProjectId] = useState<string>(initialProjectId || 'ALL');
   const [showAdd, setShowAdd] = useState(Boolean(openCreate));
@@ -40,7 +41,7 @@ export const ExpensesView: React.FC<{
 
   const [form, setForm] = useState({
     projectId: initialProjectId || '',
-    categoryName: 'Material Purchase',
+    categoryName: '',
     supplierId: '',
     contractorId: '',
     invoiceNumber: '',
@@ -79,19 +80,23 @@ export const ExpensesView: React.FC<{
 
   const loadAll = async () => {
     try {
-      const [expRows, projRows, supRows, conRows] = await Promise.all([
+      const [expRows, projRows, supRows, conRows, catRows] = await Promise.all([
         apiFetch('/api/expenses'),
         apiFetch('/api/projects'),
         apiFetch('/api/suppliers'),
         apiFetch('/api/contractors'),
+        apiFetch('/api/expense-categories').catch(() => []),
       ]);
       setExpenses(expRows);
       setProjects(projRows);
       setSuppliers(supRows);
       setContractors(conRows);
-      if (!form.projectId && !initialProjectId && projRows.length > 0) {
-        setForm((f) => ({ ...f, projectId: projRows[0].id }));
-      }
+      setExpenseCategories(catRows || []);
+      setForm((f) => ({
+        ...f,
+        projectId: f.projectId || (!initialProjectId && projRows.length > 0 ? projRows[0].id : f.projectId),
+        categoryName: f.categoryName || (catRows?.length > 0 ? catRows[0].name : ''),
+      }));
     } catch (err: any) {
       setError(err.message || 'Failed to load expenses');
     }
@@ -243,18 +248,17 @@ export const ExpensesView: React.FC<{
           <div>
             <label className="block font-medium mb-1">Expense Category *</label>
             <select
+              required
               value={form.categoryName}
               onChange={(e) => setForm({ ...form, categoryName: e.target.value })}
               className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
             >
-              <option>Material Purchase</option>
-              <option>Carpenter &amp; Joinery Labour</option>
-              <option>Electrical &amp; Lighting Subcontract</option>
-              <option>Plumbing &amp; Sanitary</option>
-              <option>Paint &amp; Polish</option>
-              <option>Glass &amp; Aluminum</option>
-              <option>Transport &amp; Site Logistics</option>
-              <option>Company Overhead</option>
+              {expenseCategories.length === 0 && <option value="">Select category</option>}
+              {expenseCategories.map((c) => (
+                <option key={c.id || c.code} value={c.name}>
+                  {c.name}
+                </option>
+              ))}
             </select>
           </div>
           <div>
@@ -302,7 +306,7 @@ export const ExpensesView: React.FC<{
             <input
               value={form.invoiceNumber}
               onChange={(e) => setForm({ ...form, invoiceNumber: e.target.value })}
-              placeholder="e.g. CH-88412"
+              placeholder="Invoice or challan number"
               className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
             />
           </div>
@@ -312,7 +316,7 @@ export const ExpensesView: React.FC<{
               required
               value={form.description}
               onChange={(e) => setForm({ ...form, description: e.target.value })}
-              placeholder="e.g. 42 sheets 18mm Marine BWP Plywood for Master Wardrobe"
+              placeholder="Enter material purchase or work item description"
               className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
             />
           </div>

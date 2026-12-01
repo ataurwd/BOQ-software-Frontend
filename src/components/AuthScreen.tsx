@@ -36,7 +36,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
       navigate(targetPath);
     }
   };
-  const [identifier, setIdentifier] = useState('ishtiaque@dhakaatelier.bd');
+  const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
@@ -57,11 +57,31 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
   const [resetStage, setResetStage] = useState<'request' | 'confirm'>('request');
   const [previewResetCode, setPreviewResetCode] = useState('');
 
-  // Demo role launcher
-  const [demoRole, setDemoRole] = useState('owner');
+  // Demo role launcher (loaded dynamically from MongoDB)
+  const [demoRole, setDemoRole] = useState('');
+  const [demoMeta, setDemoMeta] = useState<{
+    available: boolean;
+    companyName?: string;
+    projectNames?: string[];
+    roles: Array<{ roleCode: string; roleName: string }>;
+  } | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [info, setInfo] = useState('');
+
+  useEffect(() => {
+    apiFetch('/api/auth/demo-meta')
+      .then((res) => {
+        setDemoMeta(res);
+        if (res?.roles?.length) {
+          const preferred = res.roles.find((r: any) => r.roleCode === 'owner') || res.roles[0];
+          setDemoRole(preferred.roleCode);
+        }
+      })
+      .catch(() => {
+        setDemoMeta({ available: false, roles: [] });
+      });
+  }, []);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -410,7 +430,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
                   required
                   value={companyName}
                   onChange={(e) => setCompanyName(e.target.value)}
-                  placeholder="e.g. Baridhara Spatial Studio Ltd."
+                  placeholder="Company or Studio Name"
                   className="w-full px-3.5 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
                 />
               </div>
@@ -425,7 +445,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
                     required
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
-                    placeholder="Ar. Mahbub Hasan"
+                    placeholder="Full name"
                     className="w-full px-3.5 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
                   />
                 </div>
@@ -494,7 +514,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
                   required
                   value={resetEmail}
                   onChange={(e) => setResetEmail(e.target.value)}
-                  placeholder="ishtiaque@dhakaatelier.bd"
+                  placeholder="name@company.com"
                   className="w-full px-3.5 py-2.5 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
                 />
               </div>
@@ -545,41 +565,46 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
             </form>
           )}
 
-          {/* Clearly Labeled Demonstration Company Launcher */}
-          <div className="pt-5 border-t border-slate-200 dark:border-slate-800 space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
-                <ShieldCheck className="w-4 h-4 text-[#10B981]" />
-                <span>Demonstration Company Workspace</span>
-              </span>
-              <span className="text-xs text-slate-500">Dhaka Atelier Ltd.</span>
-            </div>
+          {/* Demonstration Company Launcher (loaded dynamically from MongoDB) */}
+          {demoMeta?.available && (
+            <div className="pt-5 border-t border-slate-200 dark:border-slate-800 space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+                  <ShieldCheck className="w-4 h-4 text-[#10B981]" />
+                  <span>Demonstration Company Workspace</span>
+                </span>
+                {demoMeta.companyName && <span className="text-xs text-slate-500">{demoMeta.companyName}</span>}
+              </div>
 
-            <div className="flex gap-2">
-              <select
-                aria-label="Select demo user role"
-                value={demoRole}
-                onChange={(e) => setDemoRole(e.target.value)}
-                className="px-3 py-2 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200"
-              >
-                <option value="owner">Company Owner / CEO</option>
-                <option value="estimator">Estimator</option>
-                <option value="accounts_manager">Accounts Manager</option>
-                <option value="pm">Project Manager</option>
-              </select>
-              <button
-                type="button"
-                onClick={handleDemoLaunch}
-                disabled={loading}
-                className="flex-1 py-2 px-4 rounded-lg bg-[#10B981] hover:bg-emerald-600 text-white text-xs font-semibold transition-colors whitespace-nowrap"
-              >
-                Enter Demo Workspace
-              </button>
+              <div className="flex gap-2">
+                <select
+                  aria-label="Select demo user role"
+                  value={demoRole}
+                  onChange={(e) => setDemoRole(e.target.value)}
+                  className="px-3 py-2 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200"
+                >
+                  {demoMeta.roles.map((r) => (
+                    <option key={r.roleCode} value={r.roleCode}>
+                      {r.roleName}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={handleDemoLaunch}
+                  disabled={loading || !demoRole}
+                  className="flex-1 py-2 px-4 rounded-lg bg-[#10B981] hover:bg-emerald-600 text-white text-xs font-semibold transition-colors whitespace-nowrap"
+                >
+                  Enter Demo Workspace
+                </button>
+              </div>
+              {demoMeta.projectNames && demoMeta.projectNames.length > 0 && (
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Projects in database: {demoMeta.projectNames.join(', ')}
+                </p>
+              )}
             </div>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400">
-              Preloaded with Gulshan-2 Duplex &amp; Banani HQ projects, feet-inch BOQs, double-entry ledger, and BDT invoices.
-            </p>
-          </div>
+          )}
         </div>
       </div>
     </div>
