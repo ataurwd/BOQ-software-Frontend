@@ -18,6 +18,7 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
+import { getSafeHttpUrl } from '../utils/security';
 import { buildRoute } from '../routes';
 import { formatBDT } from '../utils/accounting';
 import { CardGridSkeleton, TableSkeleton } from './Skeleton';
@@ -1907,14 +1908,22 @@ export const DocumentsView: React.FC<{ openCreate?: boolean; createKey?: string 
                 <td className="py-3 px-4">
                   <div className="font-semibold flex items-center gap-1.5">
                     <FolderOpen className="w-3.5 h-3.5 text-[#2563EB]" />
-                    {d.fileUrl ? (
-                      <a href={d.fileUrl} target="_blank" rel="noreferrer" className="text-[#2563EB] hover:underline inline-flex items-center gap-1">
+                    {(() => {
+                      const safeDocUrl = getSafeHttpUrl(d.fileUrl);
+                      return safeDocUrl ? (
+                        <a
+                          href={safeDocUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-[#2563EB] hover:underline inline-flex items-center gap-1"
+                        >
+                          <span>{d.title}</span>
+                          <ExternalLink className="w-3 h-3" />
+                        </a>
+                      ) : (
                         <span>{d.title}</span>
-                        <ExternalLink className="w-3 h-3" />
-                      </a>
-                    ) : (
-                      <span>{d.title}</span>
-                    )}
+                      );
+                    })()}
                   </div>
                   <div className="text-[11px] font-mono text-slate-400">{d.fileName}</div>
                 </td>

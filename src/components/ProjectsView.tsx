@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { Plus, ArrowLeft, CheckCircle2, FileText, MapPin, ExternalLink, Trash2 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
+import { getSafeHttpUrl } from '../utils/security';
 import { formatBDT } from '../utils/accounting';
 import { CardGridSkeleton, DetailWorkspaceSkeleton } from './Skeleton';
 
@@ -738,11 +739,20 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                       </div>
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
-                      {d.fileUrl && (
-                        <a href={d.fileUrl} target="_blank" rel="noreferrer" className="text-[#2563EB] shrink-0" aria-label={`Open ${d.title}`}>
-                          <ExternalLink className="w-3.5 h-3.5" />
-                        </a>
-                      )}
+                      {(() => {
+                        const safeDocUrl = getSafeHttpUrl(d.fileUrl);
+                        return safeDocUrl ? (
+                          <a
+                            href={safeDocUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-[#2563EB] shrink-0"
+                            aria-label={`Open ${d.title}`}
+                          >
+                            <ExternalLink className="w-3.5 h-3.5" />
+                          </a>
+                        ) : null;
+                      })()}
                       <button
                         type="button"
                         onClick={() => handleDeleteDoc(d.id, d.title)}

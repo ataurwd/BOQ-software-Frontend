@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { Suspense, lazy, useEffect, useState, useMemo } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   LayoutDashboard,
@@ -46,40 +46,97 @@ import {
   FileCheck2,
   ShieldCheck,
 } from 'lucide-react';
-import { apiFetch, getAuthToken, setAuthToken } from './lib/api';
+import { apiFetch, clearSessionContext, setSessionContext } from './lib/api';
 import { buildRoute, resolveLocation } from './routes';
 import { Lang, t } from './utils/i18n';
 import { hasPermission } from './utils/rbac';
 import { BoqWizLogo } from './components/BoqWizLogo';
-import { WorkspaceShellSkeleton } from './components/Skeleton';
+import { DetailWorkspaceSkeleton, WorkspaceShellSkeleton } from './components/Skeleton';
 import { AuthScreen } from './components/AuthScreen';
-import { QuickCalculatorModal, CalculatorTransferPayload } from './components/QuickCalculatorModal';
-import { DashboardView } from './components/DashboardView';
-import { AllBoqsView, BoqEditorView } from './components/BoqEditorView';
-import { ProjectsView } from './components/ProjectsView';
-import { QuotationsView } from './components/QuotationsView';
-import { MaterialsLibraryView } from './components/MaterialsLibraryView';
-import { DirectoryView } from './components/DirectoryView';
-import {
-  ExpensesView,
-  LedgerView,
-  InvoicesView,
-  PayablesView,
-  PaymentsView,
-  ProfitLossView,
-  FinancialStatementsView,
-} from './components/FinanceViews';
-import {
-  RecentsView,
-  NotificationsView,
-  SiteMeasurementsView,
-  BoqTemplatesView,
-  VariationsView,
-  PurchaseOrdersView,
-  DocumentsView,
-} from './components/OperationsViews';
-import { ReportsView } from './components/ReportsView';
-import { HistoryView, UsersView, SettingsView, HelpView } from './components/AdminViews';
+import type { CalculatorTransferPayload } from './components/QuickCalculatorModal';
+
+// Route-level code splitting keeps initial JS payload lean while preserving instant navigation
+const QuickCalculatorModal = lazy(() =>
+  import('./components/QuickCalculatorModal').then((m) => ({ default: m.QuickCalculatorModal }))
+);
+const DashboardView = lazy(() =>
+  import('./components/DashboardView').then((m) => ({ default: m.DashboardView }))
+);
+const AllBoqsView = lazy(() =>
+  import('./components/BoqEditorView').then((m) => ({ default: m.AllBoqsView }))
+);
+const BoqEditorView = lazy(() =>
+  import('./components/BoqEditorView').then((m) => ({ default: m.BoqEditorView }))
+);
+const ProjectsView = lazy(() =>
+  import('./components/ProjectsView').then((m) => ({ default: m.ProjectsView }))
+);
+const QuotationsView = lazy(() =>
+  import('./components/QuotationsView').then((m) => ({ default: m.QuotationsView }))
+);
+const MaterialsLibraryView = lazy(() =>
+  import('./components/MaterialsLibraryView').then((m) => ({ default: m.MaterialsLibraryView }))
+);
+const DirectoryView = lazy(() =>
+  import('./components/DirectoryView').then((m) => ({ default: m.DirectoryView }))
+);
+const ExpensesView = lazy(() =>
+  import('./components/FinanceViews').then((m) => ({ default: m.ExpensesView }))
+);
+const LedgerView = lazy(() =>
+  import('./components/FinanceViews').then((m) => ({ default: m.LedgerView }))
+);
+const InvoicesView = lazy(() =>
+  import('./components/FinanceViews').then((m) => ({ default: m.InvoicesView }))
+);
+const PayablesView = lazy(() =>
+  import('./components/FinanceViews').then((m) => ({ default: m.PayablesView }))
+);
+const PaymentsView = lazy(() =>
+  import('./components/FinanceViews').then((m) => ({ default: m.PaymentsView }))
+);
+const ProfitLossView = lazy(() =>
+  import('./components/FinanceViews').then((m) => ({ default: m.ProfitLossView }))
+);
+const FinancialStatementsView = lazy(() =>
+  import('./components/FinanceViews').then((m) => ({ default: m.FinancialStatementsView }))
+);
+const RecentsView = lazy(() =>
+  import('./components/OperationsViews').then((m) => ({ default: m.RecentsView }))
+);
+const NotificationsView = lazy(() =>
+  import('./components/OperationsViews').then((m) => ({ default: m.NotificationsView }))
+);
+const SiteMeasurementsView = lazy(() =>
+  import('./components/OperationsViews').then((m) => ({ default: m.SiteMeasurementsView }))
+);
+const BoqTemplatesView = lazy(() =>
+  import('./components/OperationsViews').then((m) => ({ default: m.BoqTemplatesView }))
+);
+const VariationsView = lazy(() =>
+  import('./components/OperationsViews').then((m) => ({ default: m.VariationsView }))
+);
+const PurchaseOrdersView = lazy(() =>
+  import('./components/OperationsViews').then((m) => ({ default: m.PurchaseOrdersView }))
+);
+const DocumentsView = lazy(() =>
+  import('./components/OperationsViews').then((m) => ({ default: m.DocumentsView }))
+);
+const ReportsView = lazy(() =>
+  import('./components/ReportsView').then((m) => ({ default: m.ReportsView }))
+);
+const HistoryView = lazy(() =>
+  import('./components/AdminViews').then((m) => ({ default: m.HistoryView }))
+);
+const UsersView = lazy(() =>
+  import('./components/AdminViews').then((m) => ({ default: m.UsersView }))
+);
+const SettingsView = lazy(() =>
+  import('./components/AdminViews').then((m) => ({ default: m.SettingsView }))
+);
+const HelpView = lazy(() =>
+  import('./components/AdminViews').then((m) => ({ default: m.HelpView }))
+);
 
 type NavItem = {
   id: string;
@@ -183,7 +240,7 @@ export default function App() {
       setSearchData({ projects: projs, boqs, clients: clis });
     } catch {
       if (refreshIdentity) {
-        setAuthToken(null, null);
+        clearSessionContext();
         setUser(null);
       }
     }
@@ -198,28 +255,36 @@ export default function App() {
       try {
         const session = await apiFetch('/api/auth/session');
         if (session?.authenticated) {
-          if (session.token || session.company?.id) {
-            setAuthToken(session.token || getAuthToken(), session.company?.id);
-          }
+          setSessionContext({
+            csrfToken: session.csrfToken,
+            companyId: session.company?.id,
+          });
           setUser(session.user);
           setCompany(session.company);
           await loadWorkspaceMeta({ refreshIdentity: false });
           return;
         }
-        setAuthToken(null, null);
+        clearSessionContext();
         const params = new URLSearchParams(window.location.search);
         if (params.get('autostart') === '1') {
-          const demo = await apiFetch('/api/auth/demo-session', {
-            method: 'POST',
-            body: JSON.stringify({ roleCode: 'owner' }),
-          });
-          setAuthToken(demo.token, demo.company?.id, true);
-          setUser(demo.user);
-          setCompany(demo.company);
-          await loadWorkspaceMeta({ refreshIdentity: false });
+          const cfg = await apiFetch('/api/auth/config').catch(() => ({ demoModeEnabled: false }));
+          if (cfg?.demoModeEnabled) {
+            const demo = await apiFetch('/api/auth/demo-session', {
+              method: 'POST',
+              body: JSON.stringify({ roleCode: 'owner' }),
+            });
+            setSessionContext({
+              csrfToken: demo.csrfToken,
+              companyId: demo.company?.id,
+              persistCompany: true,
+            });
+            setUser(demo.user);
+            setCompany(demo.company);
+            await loadWorkspaceMeta({ refreshIdentity: false });
+          }
         }
       } catch {
-        setAuthToken(null, null);
+        clearSessionContext();
         setUser(null);
       } finally {
         setSessionLoading(false);
@@ -229,9 +294,10 @@ export default function App() {
   }, []);
 
   const handleAuthenticated = async (payload: any) => {
-    if (payload.token || payload.company?.id || payload.companyId) {
-      setAuthToken(payload.token || getAuthToken(), payload.company?.id || payload.companyId);
-    }
+    setSessionContext({
+      csrfToken: payload.csrfToken,
+      companyId: payload.company?.id || payload.companyId,
+    });
     setUser(payload.user);
     if (payload.company) setCompany(payload.company);
     await loadWorkspaceMeta({ refreshIdentity: false });
@@ -243,7 +309,7 @@ export default function App() {
 
   const handleLogout = async () => {
     await apiFetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
-    setAuthToken(null, null);
+    clearSessionContext();
     setUser(null);
     setCompany(null);
     routerNavigate('/login', { replace: true });
@@ -623,6 +689,7 @@ export default function App() {
 
         {/* Workspace View Router */}
         <main className="flex-1 p-4 md:p-6 max-w-[1600px] w-full mx-auto">
+          <Suspense fallback={<DetailWorkspaceSkeleton />}>
           {activePage === 'dashboard' && <DashboardView lang={lang} onNavigate={navigate} />}
           {activePage === 'recents' && <RecentsView onNavigate={navigate} />}
           {activePage === 'notifications' && <NotificationsView onNavigate={navigate} />}
@@ -740,18 +807,23 @@ export default function App() {
           {activePage === 'user_management' && <UsersView />}
           {activePage === 'settings' && <SettingsView onUpdated={() => loadWorkspaceMeta({ refreshIdentity: true })} />}
           {activePage === 'help_support' && <HelpView />}
+          </Suspense>
         </main>
       </div>
 
-      <QuickCalculatorModal
-        isOpen={calcOpen}
-        onClose={() => setCalcOpen(false)}
-        onTransferToBoq={(payload) => {
-          setPendingCalcTransfer(payload);
-          setCalcOpen(false);
-          routerNavigate(selectedBoqId ? buildRoute('create_boq', { boqId: selectedBoqId }) : '/boq-editor');
-        }}
-      />
+      {calcOpen && (
+        <Suspense fallback={null}>
+          <QuickCalculatorModal
+            isOpen={calcOpen}
+            onClose={() => setCalcOpen(false)}
+            onTransferToBoq={(payload) => {
+              setPendingCalcTransfer(payload);
+              setCalcOpen(false);
+              routerNavigate(selectedBoqId ? buildRoute('create_boq', { boqId: selectedBoqId }) : '/boq-editor');
+            }}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

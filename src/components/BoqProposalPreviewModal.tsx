@@ -68,6 +68,7 @@ export const BoqProposalPreviewModal: React.FC<BoqProposalPreviewModalProps> = (
           <iframe
             title="BOQ Architectural Proposal Preview"
             srcDoc={htmlDoc}
+            sandbox=""
             className="w-full h-full min-h-[1150px] border-0 bg-white"
           />
         </div>

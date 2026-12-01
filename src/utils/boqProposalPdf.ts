@@ -1,10 +1,9 @@
-import { jsPDF } from 'jspdf';
-import autoTable from 'jspdf-autotable';
 import {
   STUDIO_MATRA_LOGO_DATA_URL,
   STUDIO_MATRA_LOGO_HEIGHT,
   STUDIO_MATRA_LOGO_WIDTH,
 } from '../assets/studioMatraLogo';
+import { getSafeLogoSrc } from './security';
 
 export interface ProposalLineItem {
   localId: string;
@@ -200,7 +199,7 @@ function nl2brEscaped(text: unknown): string {
 }
 
 export function resolveProposalLogoUrl(company?: ProposalCompanyBrand): string {
-  return company?.logoUrl?.trim() || STUDIO_MATRA_LOGO_DATA_URL;
+  return getSafeLogoSrc(company?.logoUrl) || STUDIO_MATRA_LOGO_DATA_URL;
 }
 
 /**
@@ -460,24 +459,22 @@ export function printArchitecturalProposal(
 
   const iframe = document.createElement('iframe');
   iframe.id = 'boq-proposal-print-frame';
+  // Strictly sandboxed without allow-scripts so no JS can ever execute inside the print document
+  iframe.setAttribute('sandbox', 'allow-same-origin allow-modals');
   iframe.style.position = 'fixed';
   iframe.style.top = '-9999px';
   iframe.style.left = '-9999px';
   iframe.style.width = '1px';
   iframe.style.height = '1px';
   iframe.style.border = 'none';
+  iframe.onload = () => {
+    setTimeout(() => {
+      iframe.contentWindow?.focus();
+      iframe.contentWindow?.print();
+    }, 250);
+  };
+  iframe.srcdoc = htmlContent;
   document.body.appendChild(iframe);
-
-  const iframeDoc = iframe.contentDocument || iframe.contentWindow?.document;
-  if (!iframeDoc) return;
-  iframeDoc.open();
-  iframeDoc.write(htmlContent);
-  iframeDoc.close();
-
-  setTimeout(() => {
-    iframe.contentWindow?.focus();
-    iframe.contentWindow?.print();
-  }, 450);
 }
 
 interface PreparedPdfLogoAssets {
@@ -565,6 +562,9 @@ export async function downloadArchitecturalProposalPdf(
   items: ProposalLineItem[],
   company: ProposalCompanyBrand
 ) {
+  const [{ jsPDF }, autoTableMod] = await Promise.all([import('jspdf'), import('jspdf-autotable')]);
+  const autoTable = autoTableMod.default || autoTableMod;
+
   const pdf = new jsPDF({
     orientation: 'portrait',
     unit: 'mm',

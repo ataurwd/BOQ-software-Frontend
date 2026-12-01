@@ -1,47 +1,37 @@
 import React, { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Eye, EyeOff, ArrowRight, ShieldCheck, Building2, KeyRound, Mail } from 'lucide-react';
+import { Eye, EyeOff, ArrowRight, ShieldCheck, Building2, KeyRound, Mail, UserCheck } from 'lucide-react';
 import { signInWithPopup } from 'firebase/auth';
-import { auth, googleAuthProvider } from '../lib/firebase';
-import { apiFetch, setAuthToken } from '../lib/api';
+import { auth, googleAuthProvider, isFirebaseClientConfigured } from '../lib/firebase';
+import { apiFetch, setSessionContext } from '../lib/api';
 import { BoqWizLogo } from './BoqWizLogo';
 import { ShimmerBar } from './Skeleton';
+import loginBackdropUrl from '../assets/images/login_architecture_backdrop_1795784200887.jpg';
 
 interface AuthScreenProps {
   onAuthenticated: (payload: any) => void;
 }
 
-type AuthMode = 'login' | 'register' | 'forgot';
+type AuthMode = 'login' | 'register' | 'forgot' | 'invite';
 
 export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
   const location = useLocation();
   const navigate = useNavigate();
-  const resolveAuthMode = (path: string): AuthMode => {
+  const resolveAuthMode = (path: string, search: string): AuthMode => {
+    const params = new URLSearchParams(search);
+    if (params.get('inviteToken')) return 'invite';
+    if (params.get('resetToken') || path === '/reset-password') return 'forgot';
     if (path === '/register') return 'register';
-    if (path === '/reset-password') return 'forgot';
     return 'login';
   };
-  const [mode, setMode] = useState<AuthMode>(() => resolveAuthMode(location.pathname));
+  const [mode, setMode] = useState<AuthMode>(() => resolveAuthMode(location.pathname, location.search));
 
-  useEffect(() => {
-    if (location.pathname === '/login' || location.pathname === '/register' || location.pathname === '/reset-password') {
-      setMode(resolveAuthMode(location.pathname));
-    }
-  }, [location.pathname]);
-
-  const switchMode = (nextMode: AuthMode) => {
-    setMode(nextMode);
-    setError('');
-    const targetPath = nextMode === 'register' ? '/register' : nextMode === 'forgot' ? '/reset-password' : '/login';
-    if (location.pathname !== targetPath) {
-      navigate(targetPath);
-    }
-  };
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
   const [twoFactorCode, setTwoFactorCode] = useState('');
+  const [challengeToken, setChallengeToken] = useState('');
   const [needs2FA, setNeeds2FA] = useState(false);
 
   // Register state
@@ -51,14 +41,20 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
   const [regPhone, setRegPhone] = useState('');
   const [regPassword, setRegPassword] = useState('');
 
-  // Forgot/Reset state
+  // Forgot/Reset state (out-of-band email token only — never returned in API response)
   const [resetEmail, setResetEmail] = useState('');
   const [resetCode, setResetCode] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [resetStage, setResetStage] = useState<'request' | 'confirm'>('request');
-  const [previewResetCode, setPreviewResetCode] = useState('');
 
-  // Demo role launcher (loaded dynamically from MongoDB)
+  // Consent-based workspace invite state
+  const [inviteToken, setInviteToken] = useState('');
+  const [inviteEmail, setInviteEmail] = useState('');
+  const [inviteFullName, setInviteFullName] = useState('');
+  const [invitePassword, setInvitePassword] = useState('');
+
+  // Server auth capabilities & optional demo role launcher (disabled by default in production)
+  const [firebaseEnabled, setFirebaseEnabled] = useState(false);
   const [demoRole, setDemoRole] = useState('');
   const [demoMeta, setDemoMeta] = useState<{
     available: boolean;
@@ -71,8 +67,51 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
   const [info, setInfo] = useState('');
 
   useEffect(() => {
-    apiFetch('/api/auth/demo-meta')
+    const params = new URLSearchParams(location.search);
+    const urlResetToken = params.get('resetToken');
+    const urlInviteToken = params.get('inviteToken');
+    const urlEmail = params.get('email') || '';
+
+    if (urlInviteToken) {
+      setInviteToken(urlInviteToken);
+      if (urlEmail) setInviteEmail(urlEmail);
+      setMode('invite');
+      return;
+    }
+    if (urlResetToken) {
+      setResetCode(urlResetToken);
+      if (urlEmail) setResetEmail(urlEmail);
+      setResetStage('confirm');
+      setMode('forgot');
+      return;
+    }
+    if (location.pathname === '/login' || location.pathname === '/register' || location.pathname === '/reset-password') {
+      setMode(resolveAuthMode(location.pathname, location.search));
+    }
+  }, [location.pathname, location.search]);
+
+  const switchMode = (nextMode: AuthMode) => {
+    setMode(nextMode);
+    setError('');
+    setInfo('');
+    const targetPath = nextMode === 'register' ? '/register' : nextMode === 'forgot' ? '/reset-password' : '/login';
+    if (location.pathname !== targetPath) {
+      navigate(targetPath);
+    }
+  };
+
+  useEffect(() => {
+    apiFetch('/api/auth/config')
+      .then((cfg) => {
+        setFirebaseEnabled(Boolean(cfg?.firebaseEnabled) && isFirebaseClientConfigured);
+        if (!cfg?.demoModeEnabled) {
+          setDemoMeta({ available: false, roles: [] });
+          return null;
+        }
+        return apiFetch('/api/auth/demo-meta');
+      })
       .then((res) => {
+        if (!res) return;
         setDemoMeta(res);
         if (res?.roles?.length) {
           const preferred = res.roles.find((r: any) => r.roleCode === 'owner') || res.roles[0];
@@ -92,15 +131,22 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
     try {
       const res = await apiFetch('/api/auth/login', {
         method: 'POST',
-        body: JSON.stringify({ identifier, password, rememberMe, twoFactorCode }),
+        body: JSON.stringify({
+          identifier,
+          password,
+          rememberMe,
+          ...(twoFactorCode ? { twoFactorCode } : {}),
+          ...(challengeToken ? { challengeToken } : {}),
+        }),
       });
       if (res.requires2FA) {
         setNeeds2FA(true);
+        setChallengeToken(res.challengeToken || '');
         setInfo(res.message);
         setLoading(false);
         return;
       }
-      setAuthToken(res.token, res.companyId, rememberMe);
+      setSessionContext({ csrfToken: res.csrfToken, companyId: res.companyId, persistCompany: rememberMe });
       onAuthenticated(res);
     } catch (err: any) {
       setError(err.message || 'Sign in failed');
@@ -124,7 +170,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
           password: regPassword,
         }),
       });
-      setAuthToken(res.token, res.company?.id);
+      setSessionContext({ csrfToken: res.csrfToken, companyId: res.company?.id, persistCompany: true });
       onAuthenticated(res);
     } catch (err: any) {
       setError(err.message || 'Registration failed');
@@ -144,7 +190,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
           method: 'POST',
           body: JSON.stringify({ email: resetEmail }),
         });
-        setPreviewResetCode(res.previewResetCode || '');
         setResetStage('confirm');
         setInfo(res.message);
       } else {
@@ -155,6 +200,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
         setInfo(res.message);
         setMode('login');
         setResetStage('request');
+        setResetCode('');
+        setNewPassword('');
       }
     } catch (err: any) {
       setError(err.message || 'Password recovery failed');
@@ -163,15 +210,44 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
     }
   };
 
+  const handleAcceptInvite = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setLoading(true);
+    try {
+      const res = await apiFetch('/api/auth/invites/accept', {
+        method: 'POST',
+        body: JSON.stringify({
+          token: inviteToken,
+          ...(inviteFullName ? { fullName: inviteFullName } : {}),
+          ...(invitePassword ? { password: invitePassword } : {}),
+        }),
+      });
+      setSessionContext({ csrfToken: res.csrfToken, companyId: res.company?.id, persistCompany: true });
+      onAuthenticated(res);
+    } catch (err: any) {
+      setError(err.message || 'Could not accept invitation');
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const handleGoogleLogin = async () => {
+    if (!auth) {
+      setError('Google Sign-In is not configured for this environment.');
+      return;
+    }
     setError('');
     setLoading(true);
     try {
       const cred = await signInWithPopup(auth, googleAuthProvider);
       const idToken = await cred.user.getIdToken();
-      setAuthToken(idToken, undefined, false);
-      const me = await apiFetch('/api/auth/me');
-      onAuthenticated(me);
+      const res = await apiFetch('/api/auth/firebase', {
+        method: 'POST',
+        body: JSON.stringify({ idToken }),
+      });
+      setSessionContext({ csrfToken: res.csrfToken, companyId: res.companyId || res.company?.id, persistCompany: true });
+      onAuthenticated(res);
     } catch (err: any) {
       setError(err.message || 'Google Sign-In was cancelled or failed');
     } finally {
@@ -187,7 +263,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
         method: 'POST',
         body: JSON.stringify({ roleCode: demoRole }),
       });
-      setAuthToken(res.token, res.company?.id);
+      setSessionContext({ csrfToken: res.csrfToken, companyId: res.company?.id, persistCompany: true });
       onAuthenticated(res);
     } catch (err: any) {
       setError(err.message || 'Failed to launch demo workspace');
@@ -201,7 +277,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
       {/* Left Architectural Studio Panel */}
       <div className="hidden lg:flex lg:col-span-7 relative overflow-hidden bg-[#0F172A]">
         <img
-          src="/src/assets/images/login_architecture_backdrop_1795784200887.jpg"
+          src={loginBackdropUrl}
           alt="Dhaka architectural interior design studio with custom walnut joinery"
           referrerPolicy="no-referrer"
           className="absolute inset-0 w-full h-full object-cover opacity-80"
@@ -264,11 +340,13 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
               {mode === 'login' && 'Sign in to BOQ WIZ'}
               {mode === 'register' && 'Register Your Firm'}
               {mode === 'forgot' && 'Recover Account Access'}
+              {mode === 'invite' && 'Accept Team Invitation'}
             </h2>
             <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
               {mode === 'login' && 'Access your projects, BOQ spreadsheets, and company ledger.'}
               {mode === 'register' && 'Create an isolated company workspace with Bangladeshi defaults.'}
-              {mode === 'forgot' && 'Request a verification code to reset your password.'}
+              {mode === 'forgot' && 'Request a secure password reset link sent to your verified email.'}
+              {mode === 'invite' && 'Confirm your details to join the invited workspace.'}
             </p>
           </div>
 
@@ -346,6 +424,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
                     id="login-password"
                     type={showPassword ? 'text' : 'password'}
                     required
+                    maxLength={128}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="Enter password"
@@ -365,15 +444,16 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
               {needs2FA && (
                 <div>
                   <label htmlFor="login-2fa" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                    Two-Factor Verification Code
+                    Authenticator App Code (or Recovery Code)
                   </label>
                   <input
                     id="login-2fa"
                     type="text"
                     required
+                    autoComplete="one-time-code"
                     value={twoFactorCode}
                     onChange={(e) => setTwoFactorCode(e.target.value)}
-                    placeholder="6-digit code"
+                    placeholder="6-digit TOTP or XXXXX-XXXXX"
                     className="w-full px-3.5 py-2.5 text-sm font-mono rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
                   />
                 </div>
@@ -391,7 +471,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
                 </label>
                 <button
                   type="button"
-                  onClick={() => setMode('forgot')}
+                  onClick={() => switchMode('forgot')}
                   className="text-[#2563EB] hover:underline font-medium"
                 >
                   Forgot password?
@@ -403,19 +483,21 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
                 disabled={loading}
                 className="w-full py-2.5 px-4 rounded-lg bg-[#0F172A] hover:bg-slate-800 dark:bg-[#2563EB] dark:hover:bg-blue-700 text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors disabled:opacity-60"
               >
-                <span>{loading ? 'Signing in...' : 'Sign In'}</span>
+                <span>{loading ? 'Signing in...' : needs2FA ? 'Verify & Sign In' : 'Sign In'}</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
 
-              <button
-                type="button"
-                onClick={handleGoogleLogin}
-                disabled={loading}
-                className="w-full py-2.5 px-4 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-sm font-medium flex items-center justify-center gap-2 transition-colors"
-              >
-                <Mail className="w-4 h-4 text-[#2563EB]" />
-                <span>Continue with Google Account</span>
-              </button>
+              {firebaseEnabled && (
+                <button
+                  type="button"
+                  onClick={handleGoogleLogin}
+                  disabled={loading}
+                  className="w-full py-2.5 px-4 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-sm font-medium flex items-center justify-center gap-2 transition-colors"
+                >
+                  <Mail className="w-4 h-4 text-[#2563EB]" />
+                  <span>Continue with Google Account</span>
+                </button>
+              )}
             </form>
           )}
 
@@ -480,13 +562,14 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
               </div>
               <div>
                 <label htmlFor="reg-password" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  Password (min 6 characters)
+                  Password (10–128 characters)
                 </label>
                 <input
                   id="reg-password"
                   type="password"
                   required
-                  minLength={6}
+                  minLength={10}
+                  maxLength={128}
                   value={regPassword}
                   onChange={(e) => setRegPassword(e.target.value)}
                   className="w-full px-3.5 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
@@ -521,14 +604,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
               </div>
               {resetStage === 'confirm' && (
                 <>
-                  {previewResetCode && (
-                    <div className="p-2.5 text-xs font-mono rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200">
-                      Verification Code: <strong>{previewResetCode}</strong>
-                    </div>
-                  )}
                   <div>
                     <label htmlFor="reset-code" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                      Verification Code
+                      Reset Token (from your email)
                     </label>
                     <input
                       id="reset-code"
@@ -536,18 +614,20 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
                       required
                       value={resetCode}
                       onChange={(e) => setResetCode(e.target.value)}
+                      placeholder="Paste reset token from email"
                       className="w-full px-3.5 py-2 text-sm font-mono rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
                     />
                   </div>
                   <div>
                     <label htmlFor="reset-new-pw" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                      New Password
+                      New Password (10–128 characters)
                     </label>
                     <input
                       id="reset-new-pw"
                       type="password"
                       required
-                      minLength={6}
+                      minLength={10}
+                      maxLength={128}
                       value={newPassword}
                       onChange={(e) => setNewPassword(e.target.value)}
                       className="w-full px-3.5 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
@@ -561,12 +641,67 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
                 className="w-full py-2.5 px-4 rounded-lg bg-[#0F172A] dark:bg-[#2563EB] text-white text-sm font-semibold flex items-center justify-center gap-2"
               >
                 <KeyRound className="w-4 h-4" />
-                <span>{resetStage === 'request' ? 'Send Verification Code' : 'Confirm Password Reset'}</span>
+                <span>{resetStage === 'request' ? 'Send Reset Email' : 'Confirm Password Reset'}</span>
+              </button>
+              {resetStage === 'request' && (
+                <button
+                  type="button"
+                  onClick={() => setResetStage('confirm')}
+                  className="w-full text-xs text-[#2563EB] hover:underline"
+                >
+                  Already have a reset token from email?
+                </button>
+              )}
+            </form>
+          )}
+
+          {mode === 'invite' && (
+            <form onSubmit={handleAcceptInvite} className="space-y-3.5">
+              {inviteEmail && (
+                <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs">
+                  Invited Email: <strong>{inviteEmail}</strong>
+                </div>
+              )}
+              <div>
+                <label htmlFor="invite-name" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  Full Name (for new accounts)
+                </label>
+                <input
+                  id="invite-name"
+                  type="text"
+                  value={inviteFullName}
+                  onChange={(e) => setInviteFullName(e.target.value)}
+                  placeholder="Your full name"
+                  className="w-full px-3.5 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
+                />
+              </div>
+              <div>
+                <label htmlFor="invite-pw" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  Password (required if new account; 10–128 chars)
+                </label>
+                <input
+                  id="invite-pw"
+                  type="password"
+                  minLength={10}
+                  maxLength={128}
+                  value={invitePassword}
+                  onChange={(e) => setInvitePassword(e.target.value)}
+                  placeholder="Leave blank if you already have an account"
+                  className="w-full px-3.5 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={loading}
+                className="w-full py-2.5 px-4 rounded-lg bg-[#10B981] hover:bg-emerald-700 text-white text-sm font-semibold flex items-center justify-center gap-2"
+              >
+                <UserCheck className="w-4 h-4" />
+                <span>{loading ? 'Joining Workspace...' : 'Accept Workspace Invitation'}</span>
               </button>
             </form>
           )}
 
-          {/* Demonstration Company Launcher (loaded dynamically from MongoDB) */}
+          {/* Demonstration Company Launcher (only displayed when ENABLE_DEMO_MODE=true on backend) */}
           {demoMeta === null && (
             <div className="pt-5 border-t border-slate-200 dark:border-slate-800 space-y-3" aria-busy="true">
               <div className="flex items-center justify-between">
@@ -607,15 +742,15 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
                 <button
                   type="button"
                   onClick={handleDemoLaunch}
-                  disabled={loading || !demoRole}
-                  className="flex-1 py-2 px-4 rounded-lg bg-[#10B981] hover:bg-emerald-600 text-white text-xs font-semibold transition-colors whitespace-nowrap"
+                  disabled={loading}
+                  className="flex-1 py-2 px-3 rounded-lg bg-[#10B981] hover:bg-emerald-600 text-white text-xs font-semibold transition-colors disabled:opacity-60"
                 >
-                  Enter Demo Workspace
+                  Launch Live Demo
                 </button>
               </div>
               {demoMeta.projectNames && demoMeta.projectNames.length > 0 && (
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Projects in database: {demoMeta.projectNames.join(', ')}
+                  Pre-loaded sandbox projects: {demoMeta.projectNames.join(' · ')}
                 </p>
               )}
             </div>

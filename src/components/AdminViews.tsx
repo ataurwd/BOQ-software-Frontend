@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Plus, Shield, Save, Ruler, Keyboard, CheckCircle2, Trash2 } from 'lucide-react';
+import { Plus, Shield, Save, Ruler, Keyboard, CheckCircle2, Trash2, KeyRound } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { RoleDefinition } from '../utils/rbac';
 import { DetailWorkspaceSkeleton, TableSkeleton } from './Skeleton';
 import { STUDIO_MATRA_LOGO_DATA_URL } from '../assets/studioMatraLogo';
+import { ALLOWED_LOGO_MIME_TYPES, getSafeLogoSrc, MAX_LOGO_FILE_BYTES } from '../utils/security';
 
 /* -------------------------------------------------------------------------- */
 /* 1. RECENT ACTIVITIES & AUDIT HISTORY                                       */
@@ -114,6 +115,7 @@ export const HistoryView: React.FC<{ mode: 'recent' | 'history' | 'audit' }> = (
 /* -------------------------------------------------------------------------- */
 export const UsersView: React.FC = () => {
   const [members, setMembers] = useState<any[]>([]);
+  const [invites, setInvites] = useState<any[]>([]);
   const [roles, setRoles] = useState<RoleDefinition[]>([]);
   const [loading, setLoading] = useState(true);
   const [showInvite, setShowInvite] = useState(false);
@@ -122,16 +124,20 @@ export const UsersView: React.FC = () => {
     email: '',
     roleCode: '',
     department: '',
-    password: '',
   });
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
 
   const loadMembers = async () => {
     try {
-      const [rows, roleRows] = await Promise.all([apiFetch('/api/users'), apiFetch('/api/roles')]);
+      const [rows, roleRows, inviteRows] = await Promise.all([
+        apiFetch('/api/users'),
+        apiFetch('/api/roles'),
+        apiFetch('/api/users/invites').catch(() => []),
+      ]);
       setMembers(rows || []);
       setRoles(roleRows || []);
+      setInvites(inviteRows || []);
       setForm((prev) =>
         prev.roleCode || !roleRows?.length
           ? prev
@@ -149,24 +155,45 @@ export const UsersView: React.FC = () => {
   const handleInvite = async (e: React.FormEvent) => {
     e.preventDefault();
     setMsg('');
-    await apiFetch('/api/users/invite', {
-      method: 'POST',
-      body: JSON.stringify(form),
-    });
-    setShowInvite(false);
-    const defaultRole = roles.find((r) => r.code === 'estimator')?.code || roles[0]?.code || '';
-    setForm({ fullName: '', email: '', roleCode: defaultRole, department: '', password: '' });
-    setMsg('Team member invited and assigned role.');
-    await loadMembers();
+    setErr('');
+    try {
+      await apiFetch('/api/users/invite', {
+        method: 'POST',
+        body: JSON.stringify(form),
+      });
+      setShowInvite(false);
+      const defaultRole = roles.find((r) => r.code === 'estimator')?.code || roles[0]?.code || '';
+      setForm({ fullName: '', email: '', roleCode: defaultRole, department: '' });
+      setMsg('Invitation email dispatched. The user will join once they accept the link.');
+      await loadMembers();
+    } catch (e: any) {
+      setErr(e.message || 'Failed to send invitation');
+    }
+  };
+
+  const handleRevokeInvite = async (inviteId: string, email: string) => {
+    if (!window.confirm(`Revoke pending invitation for "${email}"?`)) return;
+    setErr('');
+    try {
+      await apiFetch(`/api/users/invites/${inviteId}`, { method: 'DELETE' });
+      setMsg(`Revoked pending invitation for ${email}.`);
+      await loadMembers();
+    } catch (e: any) {
+      setErr(e.message || 'Failed to revoke invitation');
+    }
   };
 
   const handleRoleChange = async (membershipId: string, roleCode: string) => {
     setErr('');
-    await apiFetch(`/api/users/${membershipId}/role`, {
-      method: 'PATCH',
-      body: JSON.stringify({ roleCode }),
-    });
-    await loadMembers();
+    try {
+      await apiFetch(`/api/users/${membershipId}/role`, {
+        method: 'PATCH',
+        body: JSON.stringify({ roleCode }),
+      });
+      await loadMembers();
+    } catch (e: any) {
+      setErr(e.message || 'Failed to update role');
+    }
   };
 
   const handleDeleteMember = async (membershipId: string, fullName: string) => {
@@ -249,14 +276,7 @@ export const UsersView: React.FC = () => {
             onChange={(e) => setForm({ ...form, department: e.target.value })}
             className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
           />
-          <input
-            type="password"
-            placeholder="Initial Password (min 6 chars)"
-            value={form.password}
-            onChange={(e) => setForm({ ...form, password: e.target.value })}
-            className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
-          />
-          <div className="flex justify-end gap-2">
+          <div className="md:col-span-2 flex justify-end gap-2">
             <button
               type="button"
               onClick={() => setShowInvite(false)}
@@ -265,10 +285,36 @@ export const UsersView: React.FC = () => {
               Cancel
             </button>
             <button type="submit" className="px-4 py-2 rounded-lg bg-[#10B981] text-white font-semibold">
-              Send Invite
+              Send Invitation Email
             </button>
           </div>
         </form>
+      )}
+
+      {invites.length > 0 && (
+        <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800 space-y-2 text-xs">
+          <div className="font-semibold text-slate-700 dark:text-slate-200">
+            Pending Workspace Invitations ({invites.length})
+          </div>
+          <div className="divide-y divide-slate-100 dark:divide-slate-800">
+            {invites.map((inv) => (
+              <div key={inv.id} className="py-2 flex items-center justify-between gap-2">
+                <div>
+                  <span className="font-semibold">{inv.fullName}</span>{' '}
+                  <span className="text-slate-500">({inv.email})</span> ·{' '}
+                  <span className="font-mono text-[#2563EB]">{inv.roleCode}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleRevokeInvite(inv.id, inv.email)}
+                  className="px-2.5 py-1 rounded border border-red-200 text-red-600 hover:bg-red-50"
+                >
+                  Revoke
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
       )}
 
       {loading && members.length === 0 ? (
@@ -506,24 +552,33 @@ export const SettingsView: React.FC<{ onUpdated?: () => void }> = ({ onUpdated }
             </div>
           </div>
           <div>
-            <label className="block font-medium mb-1">Company Brand Logo (Proposal Header &amp; Watermark)</label>
+            <label className="block font-medium mb-1">Company Brand Logo (PNG/JPEG/WebP, max 256 KB)</label>
             <div className="flex flex-wrap items-center gap-2">
               <input
                 type="text"
                 value={company.logoUrl || ''}
                 onChange={(e) => setCompany({ ...company, logoUrl: e.target.value })}
-                placeholder="https://... or upload PNG/SVG below"
+                placeholder="https://... or upload PNG/JPEG/WebP below"
                 className="flex-1 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
               />
               <label className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-semibold cursor-pointer hover:border-[#00684a]">
                 <span>Upload Logo</span>
                 <input
                   type="file"
-                  accept="image/png,image/jpeg,image/svg+xml,image/webp"
+                  accept="image/png,image/jpeg,image/webp"
                   className="hidden"
                   onChange={(e) => {
                     const file = e.target.files?.[0];
                     if (!file) return;
+                    if (!ALLOWED_LOGO_MIME_TYPES.has(file.type)) {
+                      setError('Only PNG, JPEG, or WebP images are permitted for company logos (SVG is blocked).');
+                      return;
+                    }
+                    if (file.size > MAX_LOGO_FILE_BYTES) {
+                      setError('Logo file exceeds the 256 KB size limit. Please optimize the image first.');
+                      return;
+                    }
+                    setError('');
                     const reader = new FileReader();
                     reader.onload = () => {
                       if (typeof reader.result === 'string') {
@@ -538,7 +593,7 @@ export const SettingsView: React.FC<{ onUpdated?: () => void }> = ({ onUpdated }
             <div className="mt-2 flex items-center gap-3">
               <div className="p-2.5 rounded-lg border border-dashed border-slate-300 dark:border-slate-700 bg-white inline-block">
                 <img
-                  src={company.logoUrl || STUDIO_MATRA_LOGO_DATA_URL}
+                  src={getSafeLogoSrc(company.logoUrl) || STUDIO_MATRA_LOGO_DATA_URL}
                   alt="Company Logo Preview"
                   className="max-h-14 max-w-[200px] object-contain"
                 />
@@ -699,7 +754,166 @@ export const SettingsView: React.FC<{ onUpdated?: () => void }> = ({ onUpdated }
           </div>
         </div>
       </div>
+
+      <TotpSecurityPanel />
     </form>
+  );
+};
+
+const TotpSecurityPanel: React.FC = () => {
+  const [enabled, setEnabled] = useState(false);
+  const [setupData, setSetupData] = useState<{ otpauthUri: string; manualSecret: string } | null>(null);
+  const [verifyCode, setVerifyCode] = useState('');
+  const [disablePassword, setDisablePassword] = useState('');
+  const [recoveryCodes, setRecoveryCodes] = useState<string[]>([]);
+  const [statusMsg, setStatusMsg] = useState('');
+  const [errMsg, setErrMsg] = useState('');
+
+  useEffect(() => {
+    apiFetch('/api/auth/me')
+      .then((res) => setEnabled(Boolean(res?.user?.twoFactorEnabled)))
+      .catch(() => {});
+  }, []);
+
+  const startSetup = async () => {
+    setErrMsg('');
+    setStatusMsg('');
+    try {
+      const res = await apiFetch('/api/auth/2fa/setup', { method: 'POST' });
+      setSetupData(res);
+    } catch (e: any) {
+      setErrMsg(e.message || 'Failed to initiate 2FA setup');
+    }
+  };
+
+  const confirmSetup = async () => {
+    setErrMsg('');
+    try {
+      const res = await apiFetch('/api/auth/2fa/verify', {
+        method: 'POST',
+        body: JSON.stringify({ code: verifyCode }),
+      });
+      setEnabled(true);
+      setSetupData(null);
+      setVerifyCode('');
+      setRecoveryCodes(res.recoveryCodes || []);
+      setStatusMsg('TOTP Two-Factor Authentication enabled. Save your one-time recovery codes securely.');
+    } catch (e: any) {
+      setErrMsg(e.message || 'Invalid verification code');
+    }
+  };
+
+  const disable2fa = async () => {
+    setErrMsg('');
+    try {
+      await apiFetch('/api/auth/2fa/disable', {
+        method: 'POST',
+        body: JSON.stringify({ password: disablePassword }),
+      });
+      setEnabled(false);
+      setDisablePassword('');
+      setRecoveryCodes([]);
+      setStatusMsg('Two-Factor Authentication disabled.');
+    } catch (e: any) {
+      setErrMsg(e.message || 'Failed to disable 2FA');
+    }
+  };
+
+  return (
+    <div className="bg-white dark:bg-slate-900 p-5 rounded-xl border border-slate-200 dark:border-slate-800 space-y-3 text-xs">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="font-display font-bold text-sm flex items-center gap-2">
+          <KeyRound className="w-4 h-4 text-[#2563EB]" />
+          <span>Account Security — Authenticator App (TOTP 2FA)</span>
+        </h2>
+        <span
+          className={`px-2.5 py-0.5 rounded-full font-semibold ${
+            enabled
+              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+              : 'bg-slate-100 text-slate-600 border border-slate-200'
+          }`}
+        >
+          {enabled ? 'Enabled' : 'Disabled'}
+        </span>
+      </div>
+
+      {errMsg && <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-red-700">{errMsg}</div>}
+      {statusMsg && <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700">{statusMsg}</div>}
+
+      {!enabled && !setupData && (
+        <button
+          type="button"
+          onClick={startSetup}
+          className="px-3.5 py-2 rounded-lg bg-[#0F172A] dark:bg-[#2563EB] text-white font-semibold"
+        >
+          Enable TOTP Two-Factor Authentication
+        </button>
+      )}
+
+      {setupData && (
+        <div className="p-3.5 rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 space-y-2.5">
+          <div className="font-semibold">1. Add this setup key to Google Authenticator, Authy, or 1Password:</div>
+          <div className="font-mono text-xs p-2 rounded bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 select-all break-all">
+            {setupData.manualSecret}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="text"
+              value={verifyCode}
+              onChange={(e) => setVerifyCode(e.target.value)}
+              placeholder="Enter 6-digit authenticator code"
+              className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-mono"
+            />
+            <button
+              type="button"
+              onClick={confirmSetup}
+              className="px-3.5 py-1.5 rounded-lg bg-[#10B981] text-white font-semibold"
+            >
+              Verify &amp; Activate
+            </button>
+            <button
+              type="button"
+              onClick={() => setSetupData(null)}
+              className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+
+      {recoveryCodes.length > 0 && (
+        <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 space-y-1.5">
+          <div className="font-bold">Save these one-time recovery codes (shown only once):</div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 font-mono">
+            {recoveryCodes.map((c) => (
+              <div key={c} className="px-2 py-1 bg-white rounded border border-amber-200 text-center">
+                {c}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {enabled && (
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            type="password"
+            value={disablePassword}
+            onChange={(e) => setDisablePassword(e.target.value)}
+            placeholder="Current password to disable 2FA"
+            className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+          />
+          <button
+            type="button"
+            onClick={disable2fa}
+            className="px-3 py-1.5 rounded-lg border border-red-200 text-red-600 hover:bg-red-50 font-semibold"
+          >
+            Disable 2FA
+          </button>
+        </div>
+      )}
+    </div>
   );
 };
 

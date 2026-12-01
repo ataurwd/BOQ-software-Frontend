@@ -1,6 +1,4 @@
-import ExcelJS from 'exceljs';
-import { jsPDF } from 'jspdf';
-import autoTable from 'jspdf-autotable';
+import { sanitizeSpreadsheetCell } from './security';
 
 export interface ExportTableConfig {
   reportCode: string;
@@ -16,32 +14,39 @@ export interface ExportTableConfig {
 }
 
 export async function downloadExcelReport(config: ExportTableConfig) {
+  const ExcelJSMod = await import('exceljs');
+  const ExcelJS = ExcelJSMod.default || ExcelJSMod;
+
   const wb = new ExcelJS.Workbook();
   wb.creator = 'BOQ WIZ';
   wb.created = new Date();
   const ws = wb.addWorksheet(config.title.slice(0, 28) || 'Report');
 
-  // Header block
-  ws.addRow([config.companyName]);
+  // Header block (sanitized against spreadsheet formula injection)
+  ws.addRow([sanitizeSpreadsheetCell(config.companyName)]);
   ws.getRow(1).font = { size: 15, bold: true, color: { argb: 'FF0F172A' } };
   if (config.companyAddress) {
-    ws.addRow([config.companyAddress]);
+    ws.addRow([sanitizeSpreadsheetCell(config.companyAddress)]);
   }
-  ws.addRow([`${config.title}  |  Report ID: ${config.reportCode}  |  Generated: ${new Date().toLocaleDateString('en-BD')}`]);
+  ws.addRow([
+    sanitizeSpreadsheetCell(
+      `${config.title}  |  Report ID: ${config.reportCode}  |  Generated: ${new Date().toLocaleDateString('en-BD')}`
+    ),
+  ]);
   ws.getRow(ws.rowCount).font = { size: 11, bold: true, color: { argb: 'FF2563EB' } };
   if (config.subtitle) {
-    ws.addRow([config.subtitle]);
+    ws.addRow([sanitizeSpreadsheetCell(config.subtitle)]);
   }
   ws.addRow([]);
 
   // Table header
-  const headerRow = ws.addRow(config.columns.map((c) => c.header));
+  const headerRow = ws.addRow(config.columns.map((c) => sanitizeSpreadsheetCell(c.header)));
   headerRow.font = { bold: true, color: { argb: 'FFFFFFFF' } };
   headerRow.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F172A' } };
 
   // Data rows
   for (const r of config.rows) {
-    const dataRow = ws.addRow(config.columns.map((c) => r[c.key] ?? ''));
+    const dataRow = ws.addRow(config.columns.map((c) => sanitizeSpreadsheetCell(r[c.key] ?? '')));
     config.columns.forEach((c, idx) => {
       if (c.align === 'right') {
         dataRow.getCell(idx + 1).alignment = { horizontal: 'right' };
@@ -52,7 +57,7 @@ export async function downloadExcelReport(config: ExportTableConfig) {
   if (config.footerSummary && config.footerSummary.length > 0) {
     ws.addRow([]);
     for (const f of config.footerSummary) {
-      const sRow = ws.addRow([f.label, f.value]);
+      const sRow = ws.addRow([sanitizeSpreadsheetCell(f.label), sanitizeSpreadsheetCell(f.value)]);
       sRow.font = { bold: true };
     }
   }
@@ -75,7 +80,10 @@ export async function downloadExcelReport(config: ExportTableConfig) {
   URL.revokeObjectURL(url);
 }
 
-export function downloadPdfReport(config: ExportTableConfig) {
+export async function downloadPdfReport(config: ExportTableConfig) {
+  const [{ jsPDF }, autoTableMod] = await Promise.all([import('jspdf'), import('jspdf-autotable')]);
+  const autoTable = autoTableMod.default || autoTableMod;
+
   const doc = new jsPDF({
     orientation: config.orientation || 'landscape',
     unit: 'pt',
