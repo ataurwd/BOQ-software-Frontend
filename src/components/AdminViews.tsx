@@ -1,0 +1,501 @@
+import React, { useEffect, useState } from 'react';
+import { Plus, Shield, Save, Ruler, Keyboard, CheckCircle2 } from 'lucide-react';
+import { apiFetch } from '../lib/api';
+import { SYSTEM_ROLES } from '../utils/rbac';
+
+/* -------------------------------------------------------------------------- */
+/* 1. RECENT ACTIVITIES & AUDIT HISTORY                                       */
+/* -------------------------------------------------------------------------- */
+export const HistoryView: React.FC<{ mode: 'recent' | 'history' | 'audit' }> = ({ mode }) => {
+  const [data, setData] = useState<{ activities: any[]; audits: any[] }>({ activities: [], audits: [] });
+  const [tab, setTab] = useState<'activities' | 'audits'>(mode === 'recent' ? 'activities' : 'audits');
+
+  useEffect(() => {
+    setTab(mode === 'recent' ? 'activities' : 'audits');
+  }, [mode]);
+
+  useEffect(() => {
+    apiFetch('/api/history').then((res) => setData({ activities: res.activities || [], audits: res.audits || [] }));
+  }, []);
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800">
+        <div>
+          <h1 className="font-display text-xl font-bold text-[#0F172A] dark:text-white">
+            {tab === 'activities' ? 'Recent Operational Activities' : 'Immutable Audit & Version History'}
+          </h1>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Chronological log of BOQ calculations, approvals, posted vouchers, and security events.
+          </p>
+        </div>
+        <div className="flex rounded-lg border border-slate-200 dark:border-slate-700 overflow-hidden text-xs">
+          <button
+            type="button"
+            onClick={() => setTab('activities')}
+            className={`px-3 py-1.5 font-medium ${tab === 'activities' ? 'bg-[#0F172A] text-white' : ''}`}
+          >
+            Activity Feed
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('audits')}
+            className={`px-3 py-1.5 font-medium ${tab === 'audits' ? 'bg-[#0F172A] text-white' : ''}`}
+          >
+            Security Audit Log
+          </button>
+        </div>
+      </div>
+
+      {tab === 'activities' ? (
+        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800">
+          {data.activities.map((a) => (
+            <div key={a.id} className="p-4 flex items-start justify-between gap-4 text-xs">
+              <div>
+                <div className="font-semibold text-[#0F172A] dark:text-white">{a.title}</div>
+                <div className="text-slate-500 mt-0.5">{a.details}</div>
+              </div>
+              <div className="text-right shrink-0 text-slate-400">
+                <div className="font-medium text-slate-600 dark:text-slate-300">{a.userName}</div>
+                <div className="tabular-nums">{new Date(a.createdAt).toLocaleString('en-GB')}</div>
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-x-auto">
+          <table className="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60">
+                <th className="py-3 px-4 font-semibold">Timestamp</th>
+                <th className="py-3 px-4 font-semibold">User</th>
+                <th className="py-3 px-4 font-semibold">Action</th>
+                <th className="py-3 px-4 font-semibold">Entity</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              {data.audits.map((l) => (
+                <tr key={l.id}>
+                  <td className="py-2.5 px-4 tabular-nums text-slate-500">
+                    {new Date(l.createdAt).toLocaleString('en-GB')}
+                  </td>
+                  <td className="py-2.5 px-4 font-medium">{l.userEmail}</td>
+                  <td className="py-2.5 px-4 font-mono text-[#2563EB]">{l.action}</td>
+                  <td className="py-2.5 px-4 text-slate-500">{l.entityType}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+};
+
+/* -------------------------------------------------------------------------- */
+/* 2. USER & RBAC MANAGEMENT                                                  */
+/* -------------------------------------------------------------------------- */
+export const UsersView: React.FC = () => {
+  const [members, setMembers] = useState<any[]>([]);
+  const [showInvite, setShowInvite] = useState(false);
+  const [form, setForm] = useState({
+    fullName: '',
+    email: '',
+    roleCode: 'estimator',
+    department: 'Quantity Surveying',
+    password: '',
+  });
+  const [msg, setMsg] = useState('');
+
+  const loadMembers = async () => {
+    const rows = await apiFetch('/api/users');
+    setMembers(rows);
+  };
+
+  useEffect(() => {
+    loadMembers();
+  }, []);
+
+  const handleInvite = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setMsg('');
+    await apiFetch('/api/users/invite', {
+      method: 'POST',
+      body: JSON.stringify(form),
+    });
+    setShowInvite(false);
+    setForm({ fullName: '', email: '', roleCode: 'estimator', department: 'Quantity Surveying', password: '' });
+    setMsg('Team member invited and assigned role.');
+    await loadMembers();
+  };
+
+  const handleRoleChange = async (membershipId: string, roleCode: string) => {
+    await apiFetch(`/api/users/${membershipId}/role`, {
+      method: 'PATCH',
+      body: JSON.stringify({ roleCode }),
+    });
+    await loadMembers();
+  };
+
+  return (
+    <div className="space-y-5">
+      <div className="flex items-center justify-between bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800">
+        <div>
+          <h1 className="font-display text-xl font-bold text-[#0F172A] dark:text-white">
+            Team, Employees &amp; Role-Based Access Control
+          </h1>
+          <p className="text-xs text-slate-500 mt-0.5">
+            9 granular security roles isolating confidential company margins, general ledger, and employee records.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setShowInvite(!showInvite)}
+          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#2563EB] hover:bg-blue-700 text-white text-xs font-semibold"
+        >
+          <Plus className="w-4 h-4" />
+          <span>Invite Employee</span>
+        </button>
+      </div>
+
+      {msg && (
+        <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-700">{msg}</div>
+      )}
+
+      {showInvite && (
+        <form
+          onSubmit={handleInvite}
+          className="bg-white dark:bg-slate-900 p-5 rounded-xl border border-slate-200 dark:border-slate-800 grid grid-cols-1 md:grid-cols-3 gap-3 text-xs"
+        >
+          <input
+            required
+            placeholder="Full Name *"
+            value={form.fullName}
+            onChange={(e) => setForm({ ...form, fullName: e.target.value })}
+            className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+          />
+          <input
+            type="email"
+            required
+            placeholder="Work Email *"
+            value={form.email}
+            onChange={(e) => setForm({ ...form, email: e.target.value })}
+            className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+          />
+          <select
+            value={form.roleCode}
+            onChange={(e) => setForm({ ...form, roleCode: e.target.value })}
+            className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+          >
+            {SYSTEM_ROLES.map((r) => (
+              <option key={r.code} value={r.code}>
+                {r.name}
+              </option>
+            ))}
+          </select>
+          <input
+            placeholder="Department"
+            value={form.department}
+            onChange={(e) => setForm({ ...form, department: e.target.value })}
+            className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+          />
+          <input
+            type="password"
+            placeholder="Initial Password (min 6 chars)"
+            value={form.password}
+            onChange={(e) => setForm({ ...form, password: e.target.value })}
+            className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+          />
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setShowInvite(false)}
+              className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700"
+            >
+              Cancel
+            </button>
+            <button type="submit" className="px-4 py-2 rounded-lg bg-[#10B981] text-white font-semibold">
+              Send Invite
+            </button>
+          </div>
+        </form>
+      )}
+
+      <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-x-auto">
+        <table className="w-full text-left border-collapse text-xs">
+          <thead>
+            <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60">
+              <th className="py-3 px-4 font-semibold">Employee</th>
+              <th className="py-3 px-4 font-semibold">Department</th>
+              <th className="py-3 px-4 font-semibold">Assigned Role</th>
+              <th className="py-3 px-4 font-semibold">Last Login</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+            {members.map((m) => (
+              <tr key={m.membershipId}>
+                <td className="py-3 px-4">
+                  <div className="font-semibold">{m.fullName}</div>
+                  <div className="text-[11px] text-slate-400">{m.email}</div>
+                </td>
+                <td className="py-3 px-4">{m.department}</td>
+                <td className="py-3 px-4">
+                  <select
+                    value={m.roleCode}
+                    onChange={(e) => handleRoleChange(m.membershipId, e.target.value)}
+                    className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+                  >
+                    {SYSTEM_ROLES.map((r) => (
+                      <option key={r.code} value={r.code}>
+                        {r.name}
+                      </option>
+                    ))}
+                  </select>
+                </td>
+                <td className="py-3 px-4 tabular-nums text-slate-500">
+                  {m.lastLoginAt ? new Date(m.lastLoginAt).toLocaleString('en-GB') : 'Never'}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <div className="bg-white dark:bg-slate-900 p-5 rounded-xl border border-slate-200 dark:border-slate-800">
+        <h2 className="font-display font-bold text-sm mb-3 flex items-center gap-2">
+          <Shield className="w-4 h-4 text-[#2563EB]" />
+          <span>RBAC Roles Summary</span>
+        </h2>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+          {SYSTEM_ROLES.map((r) => (
+            <div key={r.code} className="p-3 rounded-lg border border-slate-200 dark:border-slate-800">
+              <div className="font-semibold text-[#0F172A] dark:text-white">{r.name}</div>
+              <div className="text-slate-500 mt-0.5">{r.description}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+/* -------------------------------------------------------------------------- */
+/* 3. COMPANY SETTINGS                                                        */
+/* -------------------------------------------------------------------------- */
+export const SettingsView: React.FC<{ onUpdated?: () => void }> = ({ onUpdated }) => {
+  const [company, setCompany] = useState<any>({});
+  const [settings, setSettings] = useState<any>({});
+  const [saved, setSaved] = useState(false);
+
+  useEffect(() => {
+    apiFetch('/api/settings').then((res) => {
+      setCompany(res.company || {});
+      setSettings(res.settings || {});
+    });
+  }, []);
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaved(false);
+    await apiFetch('/api/settings', {
+      method: 'PUT',
+      body: JSON.stringify({ company, settings }),
+    });
+    setSaved(true);
+    onUpdated?.();
+  };
+
+  return (
+    <form onSubmit={handleSave} className="space-y-5">
+      <div className="flex items-center justify-between bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800">
+        <div>
+          <h1 className="font-display text-xl font-bold text-[#0F172A] dark:text-white">
+            Company Branding, Tax &amp; Estimation Settings
+          </h1>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Configures Bangladesh BIN/TIN, default VAT, measurement shorthand mode, and quotation prefixes.
+          </p>
+        </div>
+        <button
+          type="submit"
+          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#10B981] hover:bg-emerald-600 text-white text-xs font-semibold"
+        >
+          <Save className="w-4 h-4" />
+          <span>Save Settings</span>
+        </button>
+      </div>
+
+      {saved && (
+        <div className="flex items-center gap-2 p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-700">
+          <CheckCircle2 className="w-4 h-4" />
+          <span>Company settings persisted to database.</span>
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 text-xs">
+        <div className="bg-white dark:bg-slate-900 p-5 rounded-xl border border-slate-200 dark:border-slate-800 space-y-3">
+          <h2 className="font-display font-bold text-sm">Company Letterhead &amp; Registration</h2>
+          <div>
+            <label className="block font-medium mb-1">Company Legal Name</label>
+            <input
+              value={company.name || ''}
+              onChange={(e) => setCompany({ ...company, name: e.target.value })}
+              className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+            />
+          </div>
+          <div>
+            <label className="block font-medium mb-1">Studio Tagline</label>
+            <input
+              value={company.tagline || ''}
+              onChange={(e) => setCompany({ ...company, tagline: e.target.value })}
+              className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+            />
+          </div>
+          <div>
+            <label className="block font-medium mb-1">Dhaka Office Address</label>
+            <input
+              value={company.address || ''}
+              onChange={(e) => setCompany({ ...company, address: e.target.value })}
+              className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block font-medium mb-1">BIN / VAT Registration</label>
+              <input
+                value={company.binNumber || ''}
+                onChange={(e) => setCompany({ ...company, binNumber: e.target.value })}
+                className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+              />
+            </div>
+            <div>
+              <label className="block font-medium mb-1">TIN Number</label>
+              <input
+                value={company.tinNumber || ''}
+                onChange={(e) => setCompany({ ...company, tinNumber: e.target.value })}
+                className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+              />
+            </div>
+          </div>
+        </div>
+
+        <div className="bg-white dark:bg-slate-900 p-5 rounded-xl border border-slate-200 dark:border-slate-800 space-y-3">
+          <h2 className="font-display font-bold text-sm">BOQ Measurement &amp; Financial Defaults</h2>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block font-medium mb-1">Default Measurement Mode</label>
+              <select
+                value={settings.measurementMode || 'shorthand'}
+                onChange={(e) => setSettings({ ...settings, measurementMode: e.target.value })}
+                className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+              >
+                <option value="shorthand">BD Feet-Inch Shorthand (9.4)</option>
+                <option value="architectural">Architectural (9′-4″)</option>
+                <option value="decimal_feet">Decimal Feet</option>
+                <option value="mm">Millimeters (mm)</option>
+              </select>
+            </div>
+            <div>
+              <label className="block font-medium mb-1">Default VAT Rate (%)</label>
+              <input
+                type="number"
+                step="0.5"
+                value={settings.defaultTaxRate ?? 7.5}
+                onChange={(e) => setSettings({ ...settings, defaultTaxRate: e.target.value })}
+                className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 tabular-nums"
+              />
+            </div>
+            <div>
+              <label className="block font-medium mb-1">Default Profit Margin (%)</label>
+              <input
+                type="number"
+                step="0.5"
+                value={settings.defaultProfitMargin ?? 25}
+                onChange={(e) => setSettings({ ...settings, defaultProfitMargin: e.target.value })}
+                className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 tabular-nums"
+              />
+            </div>
+            <div>
+              <label className="block font-medium mb-1">Default Wastage (%)</label>
+              <input
+                type="number"
+                step="0.5"
+                value={settings.defaultWastagePct ?? 5}
+                onChange={(e) => setSettings({ ...settings, defaultWastagePct: e.target.value })}
+                className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 tabular-nums"
+              />
+            </div>
+            <div>
+              <label className="block font-medium mb-1">Billing Rounding Step (SFT)</label>
+              <select
+                value={settings.billingRoundingIncrement ?? '0'}
+                onChange={(e) => setSettings({ ...settings, billingRoundingIncrement: e.target.value })}
+                className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+              >
+                <option value="0">Exact (No Rounding)</option>
+                <option value="0.25">Round Up to 0.25 SFT</option>
+                <option value="0.5">Round Up to 0.50 SFT</option>
+                <option value="1">Round Up to 1.00 SFT</option>
+              </select>
+            </div>
+            <div>
+              <label className="block font-medium mb-1">Quotation Prefix</label>
+              <input
+                value={settings.quotationPrefix || 'QTN'}
+                onChange={(e) => setSettings({ ...settings, quotationPrefix: e.target.value })}
+                className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+              />
+            </div>
+          </div>
+        </div>
+      </div>
+    </form>
+  );
+};
+
+/* -------------------------------------------------------------------------- */
+/* 4. HELP & SUPPORT                                                          */
+/* -------------------------------------------------------------------------- */
+export const HelpView: React.FC = () => {
+  return (
+    <div className="space-y-5 text-xs">
+      <div className="bg-white dark:bg-slate-900 p-5 rounded-xl border border-slate-200 dark:border-slate-800">
+        <h1 className="font-display text-xl font-bold text-[#0F172A] dark:text-white">
+          BOQ WIZ Guide — Bangladeshi Feet-Inch Standard &amp; Financial Controls
+        </h1>
+        <p className="text-slate-500 mt-1">
+          Built specifically for interior architecture, turnkey contracting, and quantity surveying in Bangladesh.
+        </p>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <div className="bg-white dark:bg-slate-900 p-5 rounded-xl border border-slate-200 dark:border-slate-800 space-y-3">
+          <h2 className="font-display font-bold text-sm flex items-center gap-2">
+            <Ruler className="w-4 h-4 text-[#2563EB]" />
+            <span>Bangladeshi Feet-Inch Shorthand Rules</span>
+          </h2>
+          <ul className="space-y-2 text-slate-600 dark:text-slate-300">
+            <li><strong className="font-mono text-[#0F172A] dark:text-white">9.4</strong> = 9 feet 4 inches = 112 inches = 9.333333 ft (NOT 9.40 decimal feet).</li>
+            <li><strong className="font-mono text-[#0F172A] dark:text-white">5.11</strong> = 5 feet 11 inches = 71 inches = 5.916667 ft.</li>
+            <li><strong className="font-mono text-[#0F172A] dark:text-white">9.10</strong> = 9 feet 10 inches = 118 inches (trailing zero preserved by string parser).</li>
+            <li><strong className="font-mono text-red-600">9.12</strong> = Rejected immediately because inches must be between 00 and 11.</li>
+            <li><strong>Precision:</strong> 9.4 × 5.11 = 55.222222 SFT unrounded × ৳1,500 = ৳82,833.33 exact billing.</li>
+          </ul>
+        </div>
+
+        <div className="bg-white dark:bg-slate-900 p-5 rounded-xl border border-slate-200 dark:border-slate-800 space-y-3">
+          <h2 className="font-display font-bold text-sm flex items-center gap-2">
+            <Keyboard className="w-4 h-4 text-[#10B981]" />
+            <span>Productivity &amp; Accounting Rules</span>
+          </h2>
+          <ul className="space-y-2 text-slate-600 dark:text-slate-300">
+            <li><strong>Wastage Isolation:</strong> Wastage % increases internal material/labour cost only and never inflates client billing SFT.</li>
+            <li><strong>Version Lock:</strong> Approved BOQ versions are permanently locked; create a revision to edit or compare diff.</li>
+            <li><strong>Double-Entry Ledger:</strong> Every posted expense, invoice, and receipt generates a balanced voucher (Debit = Credit). Corrections use reversals, never deletion.</li>
+            <li><strong>Client Advances:</strong> Advance deposits are recorded as Client Advance Liability (2100) until earned via invoices.</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  );
+};
