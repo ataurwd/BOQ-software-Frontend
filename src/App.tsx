@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useMemo } from 'react';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   LayoutDashboard,
   Calculator,
@@ -46,6 +47,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { apiFetch, setAuthToken } from './lib/api';
+import { buildRoute, resolveLocation } from './routes';
 import { Lang, t } from './utils/i18n';
 import { roleHasPermission } from './utils/rbac';
 import { BoqWizLogo } from './components/BoqWizLogo';
@@ -126,12 +128,23 @@ const NAV_ITEMS: NavItem[] = [
 ];
 
 export default function App() {
+  const location = useLocation();
+  const routerNavigate = useNavigate();
+  const [searchParams] = useSearchParams();
+
   const [sessionLoading, setSessionLoading] = useState(true);
   const [user, setUser] = useState<any>(null);
   const [company, setCompany] = useState<any>(null);
-  const [activePage, setActivePage] = useState<string>('dashboard');
-  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
-  const [selectedBoqId, setSelectedBoqId] = useState<string | undefined>(undefined);
+  const [quickActionSeq, setQuickActionSeq] = useState(0);
+
+  const routeInfo = useMemo(
+    () => resolveLocation(location.pathname, location.search),
+    [location.pathname, location.search]
+  );
+  const activePage = routeInfo.activePage;
+  const selectedProjectId = routeInfo.projectId || null;
+  const selectedBoqId = routeInfo.boqId;
+  const createKey = `${location.key}:${quickActionSeq}`;
 
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -207,6 +220,10 @@ export default function App() {
     setUser(payload.user);
     if (payload.company) setCompany(payload.company);
     await loadWorkspaceMeta();
+    const isAuthRoute = ['/', '/login', '/register', '/reset-password'].includes(location.pathname);
+    if (isAuthRoute) {
+      routerNavigate('/dashboard', { replace: true });
+    }
   };
 
   const handleLogout = async () => {
@@ -214,7 +231,23 @@ export default function App() {
     setAuthToken(null, null);
     setUser(null);
     setCompany(null);
+    routerNavigate('/login', { replace: true });
   };
+
+  useEffect(() => {
+    setMobileNavOpen(false);
+    setShowQuickCreate(false);
+    setShowNotifs(false);
+  }, [location.pathname, location.search]);
+
+  useEffect(() => {
+    if (!sessionLoading && user) {
+      const cleanPath = location.pathname.replace(/\/+$/, '') || '/';
+      if (cleanPath === '/' || cleanPath === '/login' || cleanPath === '/register' || cleanPath === '/reset-password') {
+        routerNavigate('/dashboard', { replace: true });
+      }
+    }
+  }, [sessionLoading, user, location.pathname, routerNavigate]);
 
   const navigate = (page: string, params?: any) => {
     if (page === 'quick_calculator') {
@@ -222,9 +255,11 @@ export default function App() {
       setMobileNavOpen(false);
       return;
     }
-    if (params?.projectId !== undefined) setSelectedProjectId(params.projectId);
-    if (params?.boqId !== undefined) setSelectedBoqId(params.boqId);
-    setActivePage(page);
+    const targetUrl = buildRoute(page, params);
+    if (params?.new) {
+      setQuickActionSeq((n) => n + 1);
+    }
+    routerNavigate(targetUrl);
     setMobileNavOpen(false);
     setShowQuickCreate(false);
     setSearchQuery('');
@@ -300,7 +335,9 @@ export default function App() {
         } ${mobileNavOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}`}
       >
         <div className="h-14 px-3.5 flex items-center justify-between border-b border-slate-800 shrink-0">
-          <BoqWizLogo size={30} showWordmark={!sidebarCollapsed} lightText />
+          <Link to="/dashboard" className="min-w-0">
+            <BoqWizLogo size={30} showWordmark={!sidebarCollapsed} lightText />
+          </Link>
           <button
             type="button"
             onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
@@ -333,21 +370,44 @@ export default function App() {
                   const isActive =
                     activePage === item.id ||
                     (item.id === 'projects' && activePage === 'project_workspace');
+                  const itemClass = `w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium transition whitespace-nowrap ${
+                    isActive
+                      ? 'bg-[#2563EB] text-white'
+                      : 'text-slate-300 hover:bg-slate-800/80 hover:text-white'
+                  }`;
+
+                  if (item.id === 'quick_calculator') {
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => {
+                          setCalcOpen(true);
+                          setMobileNavOpen(false);
+                        }}
+                        title={t(lang, item.labelKey)}
+                        className={itemClass}
+                      >
+                        <Icon className="w-4 h-4 shrink-0" />
+                        {!sidebarCollapsed && <span className="truncate">{t(lang, item.labelKey)}</span>}
+                      </button>
+                    );
+                  }
+
                   return (
-                    <button
+                    <Link
                       key={item.id}
-                      type="button"
-                      onClick={() => navigate(item.id)}
+                      to={buildRoute(item.id)}
+                      onClick={() => {
+                        setMobileNavOpen(false);
+                        setShowQuickCreate(false);
+                      }}
                       title={t(lang, item.labelKey)}
-                      className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium transition whitespace-nowrap ${
-                        isActive
-                          ? 'bg-[#2563EB] text-white'
-                          : 'text-slate-300 hover:bg-slate-800/80 hover:text-white'
-                      }`}
+                      className={itemClass}
                     >
                       <Icon className="w-4 h-4 shrink-0" />
                       {!sidebarCollapsed && <span className="truncate">{t(lang, item.labelKey)}</span>}
-                    </button>
+                    </Link>
                   );
                 })}
               </div>
@@ -387,17 +447,17 @@ export default function App() {
               {searchResults.length > 0 && (
                 <div className="absolute left-0 right-0 mt-1 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-xl z-50 divide-y divide-slate-100 dark:divide-slate-800">
                   {searchResults.map((r, i) => (
-                    <button
+                    <Link
                       key={i}
-                      type="button"
-                      onClick={() => navigate(r.page, r.params)}
+                      to={buildRoute(r.page, r.params)}
+                      onClick={() => setSearchQuery('')}
                       className="w-full text-left px-3 py-2 text-xs hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center justify-between"
                     >
                       <span className="font-medium">{r.title}</span>
                       <span className="text-[11px] text-slate-400">
                         {r.kind} · {r.sub}
                       </span>
-                    </button>
+                    </Link>
                   ))}
                 </div>
               )}
@@ -424,35 +484,51 @@ export default function App() {
                 <span className="hidden md:inline">Quick Create</span>
               </button>
               {showQuickCreate && (
-                <div className="absolute right-0 mt-1.5 w-44 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-xl py-1 z-50 text-xs">
-                  <button
-                    type="button"
-                    onClick={() => navigate('projects')}
-                    className="w-full text-left px-3 py-2 hover:bg-slate-50 dark:hover:bg-slate-800"
+                <div className="absolute right-0 mt-1.5 w-48 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-xl py-1 z-50 text-xs">
+                  <Link
+                    to="/projects/new"
+                    onClick={() => {
+                      setShowQuickCreate(false);
+                      setMobileNavOpen(false);
+                      setQuickActionSeq((n) => n + 1);
+                    }}
+                    className="block w-full text-left px-3 py-2 hover:bg-slate-50 dark:hover:bg-slate-800"
                   >
                     + New Project
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => navigate('create_boq')}
-                    className="w-full text-left px-3 py-2 hover:bg-slate-50 dark:hover:bg-slate-800"
+                  </Link>
+                  <Link
+                    to="/boqs/new"
+                    onClick={() => {
+                      setShowQuickCreate(false);
+                      setMobileNavOpen(false);
+                      setQuickActionSeq((n) => n + 1);
+                    }}
+                    className="block w-full text-left px-3 py-2 hover:bg-slate-50 dark:hover:bg-slate-800"
                   >
                     + New BOQ Schedule
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => navigate('quotations')}
-                    className="w-full text-left px-3 py-2 hover:bg-slate-50 dark:hover:bg-slate-800"
+                  </Link>
+                  <Link
+                    to="/quotations/new"
+                    onClick={() => {
+                      setShowQuickCreate(false);
+                      setMobileNavOpen(false);
+                      setQuickActionSeq((n) => n + 1);
+                    }}
+                    className="block w-full text-left px-3 py-2 hover:bg-slate-50 dark:hover:bg-slate-800"
                   >
                     + Client Quotation
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => navigate('project_expenses')}
-                    className="w-full text-left px-3 py-2 hover:bg-slate-50 dark:hover:bg-slate-800"
+                  </Link>
+                  <Link
+                    to="/expenses/new"
+                    onClick={() => {
+                      setShowQuickCreate(false);
+                      setMobileNavOpen(false);
+                      setQuickActionSeq((n) => n + 1);
+                    }}
+                    className="block w-full text-left px-3 py-2 hover:bg-slate-50 dark:hover:bg-slate-800"
                   >
                     + Record Expense
-                  </button>
+                  </Link>
                 </div>
               )}
             </div>
@@ -497,21 +573,30 @@ export default function App() {
                     <div className="p-3 text-center text-slate-400">No unread alerts</div>
                   ) : (
                     notifications.slice(0, 5).map((n) => (
-                      <div
+                      <Link
                         key={n.id}
+                        to={buildRoute(n.linkUrl || 'notifications')}
                         onClick={async () => {
+                          setShowNotifs(false);
                           await apiFetch(`/api/notifications/${n.id}/read`, { method: 'POST' }).catch(() => {});
                           setNotifications((prev) => prev.map((x) => (x.id === n.id ? { ...x, isRead: true } : x)));
                         }}
-                        className={`p-2 rounded-lg cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800 ${
+                        className={`block p-2 rounded-lg cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800 ${
                           n.isRead ? 'opacity-60' : 'font-medium'
                         }`}
                       >
                         <div>{n.title}</div>
                         <div className="text-[11px] text-slate-400">{n.message}</div>
-                      </div>
+                      </Link>
                     ))
                   )}
+                  <Link
+                    to="/notifications"
+                    onClick={() => setShowNotifs(false)}
+                    className="block text-center py-1.5 mt-1 border-t border-slate-100 dark:border-slate-800 text-[#2563EB] font-semibold hover:underline"
+                  >
+                    View All Notifications
+                  </Link>
                 </div>
               )}
             </div>
@@ -532,54 +617,110 @@ export default function App() {
         <main className="flex-1 p-4 md:p-6 max-w-[1600px] w-full mx-auto">
           {activePage === 'dashboard' && <DashboardView lang={lang} onNavigate={navigate} />}
           {activePage === 'recents' && <RecentsView onNavigate={navigate} />}
-          {activePage === 'notifications' && <NotificationsView />}
+          {activePage === 'notifications' && <NotificationsView onNavigate={navigate} />}
           {(activePage === 'projects' || activePage === 'project_workspace') && (
             <ProjectsView
               selectedProjectId={selectedProjectId}
-              onSelectProject={setSelectedProjectId}
-              onOpenBoq={(boqId) => navigate('create_boq', { boqId })}
+              openCreate={routeInfo.isNew}
+              createKey={createKey}
+              onSelectProject={(id) => routerNavigate(id ? buildRoute('project_workspace', { projectId: id }) : '/projects')}
+              onOpenBoq={(boqId) => routerNavigate(buildRoute('create_boq', { boqId }))}
+              onCloseCreate={() => routerNavigate('/projects', { replace: true })}
             />
           )}
-          {activePage === 'site_measurements' && <SiteMeasurementsView />}
+          {activePage === 'site_measurements' && (
+            <SiteMeasurementsView openCreate={routeInfo.isNew} createKey={createKey} />
+          )}
           {activePage === 'all_boqs' && (
             <AllBoqsView
-              onOpenBoq={(boqId) => navigate('create_boq', { boqId })}
-              onCreateNew={() => navigate('create_boq', { boqId: undefined })}
+              onOpenBoq={(boqId) => routerNavigate(buildRoute('create_boq', { boqId }))}
+              onCreateNew={() => {
+                setQuickActionSeq((n) => n + 1);
+                routerNavigate('/boqs/new');
+              }}
             />
           )}
-          {activePage === 'boq_templates' && <BoqTemplatesView onNavigate={navigate} />}
+          {activePage === 'boq_templates' && (
+            <BoqTemplatesView onNavigate={navigate} openCreate={routeInfo.isNew} createKey={createKey} />
+          )}
           {activePage === 'create_boq' && (
             <BoqEditorView
               companyName={company?.name || 'BOQ WIZ'}
               initialBoqId={selectedBoqId}
+              openNewModal={routeInfo.isNew}
+              createKey={createKey}
+              initialProjectId={searchParams.get('projectId') || undefined}
+              initialVersionId={searchParams.get('versionId') || undefined}
               pendingCalcTransfer={pendingCalcTransfer}
               onClearTransfer={() => setPendingCalcTransfer(null)}
               onNavigate={navigate}
+              onSelectBoqId={(boqId) => routerNavigate(buildRoute('create_boq', { boqId }))}
+              onCloseNewModal={(fallbackBoqId) =>
+                routerNavigate(
+                  fallbackBoqId ? buildRoute('create_boq', { boqId: fallbackBoqId }) : '/boq-editor',
+                  { replace: true }
+                )
+              }
             />
           )}
           {activePage === 'quotations' && (
             <QuotationsView
               company={company}
               canExposeCost={roleHasPermission(user.roleCode, 'quotations.expose_cost')}
+              openCreate={routeInfo.isNew}
+              createKey={createKey}
+              initialQuotationId={routeInfo.quotationId}
+              initialProjectId={searchParams.get('projectId') || undefined}
+              onCloseCreate={() => routerNavigate('/quotations', { replace: true })}
             />
           )}
-          {activePage === 'variation_orders' && <VariationsView />}
-          {activePage === 'purchase_orders' && <PurchaseOrdersView />}
-          {activePage === 'project_documents' && <DocumentsView />}
-          {activePage === 'material_library' && <MaterialsLibraryView mode="materials" />}
-          {activePage === 'rate_library' && <MaterialsLibraryView mode="rates" />}
-          {activePage === 'clients' && <DirectoryView entity="clients" />}
-          {activePage === 'suppliers' && <DirectoryView entity="suppliers" />}
-          {activePage === 'contractors' && <DirectoryView entity="contractors" />}
-          {activePage === 'project_expenses' && <ExpensesView onNavigate={navigate} />}
-          {activePage === 'company_ledger' && <LedgerView mode="company" />}
+          {activePage === 'variation_orders' && (
+            <VariationsView openCreate={routeInfo.isNew} createKey={createKey} />
+          )}
+          {activePage === 'purchase_orders' && (
+            <PurchaseOrdersView openCreate={routeInfo.isNew} createKey={createKey} />
+          )}
+          {activePage === 'project_documents' && (
+            <DocumentsView openCreate={routeInfo.isNew} createKey={createKey} />
+          )}
+          {activePage === 'material_library' && (
+            <MaterialsLibraryView mode="materials" openCreate={routeInfo.isNew} createKey={createKey} />
+          )}
+          {activePage === 'rate_library' && (
+            <MaterialsLibraryView mode="rates" openCreate={routeInfo.isNew} createKey={createKey} />
+          )}
+          {activePage === 'clients' && (
+            <DirectoryView entity="clients" openCreate={routeInfo.isNew} createKey={createKey} />
+          )}
+          {activePage === 'suppliers' && (
+            <DirectoryView entity="suppliers" openCreate={routeInfo.isNew} createKey={createKey} />
+          )}
+          {activePage === 'contractors' && (
+            <DirectoryView entity="contractors" openCreate={routeInfo.isNew} createKey={createKey} />
+          )}
+          {activePage === 'project_expenses' && (
+            <ExpensesView
+              onNavigate={navigate}
+              openCreate={routeInfo.isNew}
+              createKey={createKey}
+              initialProjectId={searchParams.get('projectId') || undefined}
+              onCloseCreate={() => routerNavigate('/expenses', { replace: true })}
+            />
+          )}
+          {activePage === 'company_ledger' && (
+            <LedgerView mode="company" openCreate={routeInfo.isNew} createKey={createKey} />
+          )}
           {activePage === 'project_ledger' && <LedgerView mode="project" />}
           {activePage === 'cash_book' && <LedgerView mode="cash" />}
           {activePage === 'bank_book' && <LedgerView mode="bank" />}
-          {activePage === 'accounts_receivable' && <InvoicesView mode="receivable" />}
+          {activePage === 'accounts_receivable' && (
+            <InvoicesView mode="receivable" openCreate={routeInfo.isNew} createKey={createKey} />
+          )}
           {activePage === 'accounts_payable' && <PayablesView />}
-          {activePage === 'invoices' && <InvoicesView mode="invoices" />}
-          {activePage === 'payments' && <PaymentsView />}
+          {activePage === 'invoices' && (
+            <InvoicesView mode="invoices" openCreate={routeInfo.isNew} createKey={createKey} />
+          )}
+          {activePage === 'payments' && <PaymentsView openCreate={routeInfo.isNew} createKey={createKey} />}
           {activePage === 'profit_loss' && <ProfitLossView />}
           {activePage === 'financial_statements' && <FinancialStatementsView />}
           {activePage === 'reports' && (
@@ -600,7 +741,7 @@ export default function App() {
         onTransferToBoq={(payload) => {
           setPendingCalcTransfer(payload);
           setCalcOpen(false);
-          setActivePage('create_boq');
+          routerNavigate(selectedBoqId ? buildRoute('create_boq', { boqId: selectedBoqId }) : '/boq-editor');
         }}
       />
     </div>

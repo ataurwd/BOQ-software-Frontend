@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { Eye, EyeOff, ArrowRight, ShieldCheck, Building2, KeyRound, Mail } from 'lucide-react';
 import { signInWithPopup } from 'firebase/auth';
 import { auth, googleAuthProvider } from '../lib/firebase';
@@ -12,7 +13,29 @@ interface AuthScreenProps {
 type AuthMode = 'login' | 'register' | 'forgot';
 
 export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
-  const [mode, setMode] = useState<AuthMode>('login');
+  const location = useLocation();
+  const navigate = useNavigate();
+  const resolveAuthMode = (path: string): AuthMode => {
+    if (path === '/register') return 'register';
+    if (path === '/reset-password') return 'forgot';
+    return 'login';
+  };
+  const [mode, setMode] = useState<AuthMode>(() => resolveAuthMode(location.pathname));
+
+  useEffect(() => {
+    if (location.pathname === '/login' || location.pathname === '/register' || location.pathname === '/reset-password') {
+      setMode(resolveAuthMode(location.pathname));
+    }
+  }, [location.pathname]);
+
+  const switchMode = (nextMode: AuthMode) => {
+    setMode(nextMode);
+    setError('');
+    const targetPath = nextMode === 'register' ? '/register' : nextMode === 'forgot' ? '/reset-password' : '/login';
+    if (location.pathname !== targetPath) {
+      navigate(targetPath);
+    }
+  };
   const [identifier, setIdentifier] = useState('ishtiaque@dhakaatelier.bd');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -232,10 +255,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
           <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800/80 rounded-lg">
             <button
               type="button"
-              onClick={() => {
-                setMode('login');
-                setError('');
-              }}
+              onClick={() => switchMode('login')}
               className={`flex-1 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
                 mode === 'login'
                   ? 'bg-white dark:bg-slate-900 text-[#0F172A] dark:text-white shadow-sm'
@@ -246,10 +266,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
             </button>
             <button
               type="button"
-              onClick={() => {
-                setMode('register');
-                setError('');
-              }}
+              onClick={() => switchMode('register')}
               className={`flex-1 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
                 mode === 'register'
                   ? 'bg-white dark:bg-slate-900 text-[#0F172A] dark:text-white shadow-sm'
@@ -260,10 +277,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
             </button>
             <button
               type="button"
-              onClick={() => {
-                setMode('forgot');
-                setError('');
-              }}
+              onClick={() => switchMode('forgot')}
               className={`flex-1 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
                 mode === 'forgot'
                   ? 'bg-white dark:bg-slate-900 text-[#0F172A] dark:text-white shadow-sm'

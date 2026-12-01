@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Plus,
   CheckCircle2,
@@ -9,6 +10,7 @@ import {
   Lock,
   Unlock,
   FileText,
+  Trash2,
 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { formatBDT } from '../utils/accounting';
@@ -16,19 +18,28 @@ import { formatBDT } from '../utils/accounting';
 /* -------------------------------------------------------------------------- */
 /* 1. PROJECT EXPENSES & APPROVAL WORKFLOW                                    */
 /* -------------------------------------------------------------------------- */
-export const ExpensesView: React.FC<{ onNavigate?: (p: string) => void }> = () => {
+export const ExpensesView: React.FC<{
+  onNavigate?: (p: string) => void;
+  openCreate?: boolean;
+  createKey?: string;
+  initialProjectId?: string;
+  onCloseCreate?: () => void;
+}> = ({ openCreate, createKey, initialProjectId, onCloseCreate }) => {
+  const location = useLocation();
+  const navigate = useNavigate();
   const [expenses, setExpenses] = useState<any[]>([]);
   const [projects, setProjects] = useState<any[]>([]);
   const [suppliers, setSuppliers] = useState<any[]>([]);
   const [contractors, setContractors] = useState<any[]>([]);
   const [filterStatus, setFilterStatus] = useState<string>('ALL');
-  const [showAdd, setShowAdd] = useState(false);
+  const [filterProjectId, setFilterProjectId] = useState<string>(initialProjectId || 'ALL');
+  const [showAdd, setShowAdd] = useState(Boolean(openCreate));
   const [warning, setWarning] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
   const [form, setForm] = useState({
-    projectId: '',
+    projectId: initialProjectId || '',
     categoryName: 'Material Purchase',
     supplierId: '',
     contractorId: '',
@@ -39,22 +50,50 @@ export const ExpensesView: React.FC<{ onNavigate?: (p: string) => void }> = () =
     vatAmount: '0',
     paymentMethod: 'Bank Transfer',
     isCreditPurchase: false,
+    receiptUrl: '',
     remarks: '',
   });
 
+  useEffect(() => {
+    if (openCreate) {
+      setShowAdd(true);
+    }
+  }, [openCreate, createKey]);
+
+  useEffect(() => {
+    if (initialProjectId) {
+      setFilterProjectId(initialProjectId);
+      setForm((f) => ({ ...f, projectId: initialProjectId }));
+    }
+  }, [initialProjectId]);
+
+  const closeAdd = () => {
+    setShowAdd(false);
+    if (openCreate) {
+      if (onCloseCreate) onCloseCreate();
+      else navigate('/expenses', { replace: true });
+    } else if (new URLSearchParams(location.search).has('new')) {
+      navigate(location.pathname, { replace: true });
+    }
+  };
+
   const loadAll = async () => {
-    const [expRows, projRows, supRows, conRows] = await Promise.all([
-      apiFetch('/api/expenses'),
-      apiFetch('/api/projects'),
-      apiFetch('/api/suppliers'),
-      apiFetch('/api/contractors'),
-    ]);
-    setExpenses(expRows);
-    setProjects(projRows);
-    setSuppliers(supRows);
-    setContractors(conRows);
-    if (!form.projectId && projRows.length > 0) {
-      setForm((f) => ({ ...f, projectId: projRows[0].id }));
+    try {
+      const [expRows, projRows, supRows, conRows] = await Promise.all([
+        apiFetch('/api/expenses'),
+        apiFetch('/api/projects'),
+        apiFetch('/api/suppliers'),
+        apiFetch('/api/contractors'),
+      ]);
+      setExpenses(expRows);
+      setProjects(projRows);
+      setSuppliers(supRows);
+      setContractors(conRows);
+      if (!form.projectId && !initialProjectId && projRows.length > 0) {
+        setForm((f) => ({ ...f, projectId: projRows[0].id }));
+      }
+    } catch (err: any) {
+      setError(err.message || 'Failed to load expenses');
     }
   };
 
@@ -72,6 +111,7 @@ export const ExpensesView: React.FC<{ onNavigate?: (p: string) => void }> = () =
         method: 'POST',
         body: JSON.stringify({
           ...form,
+          projectId: form.projectId || null,
           supplierId: form.supplierId || null,
           contractorId: form.contractorId || null,
           amount: Number(form.amount),
@@ -79,13 +119,14 @@ export const ExpensesView: React.FC<{ onNavigate?: (p: string) => void }> = () =
         }),
       });
       if (res.budgetWarning) setWarning(res.budgetWarning);
-      setShowAdd(false);
+      closeAdd();
       setForm((f) => ({
         ...f,
         invoiceNumber: '',
         description: '',
         amount: '',
         vatAmount: '0',
+        receiptUrl: '',
         remarks: '',
       }));
       await loadAll();
@@ -111,6 +152,7 @@ export const ExpensesView: React.FC<{ onNavigate?: (p: string) => void }> = () =
 
   const isPosted = (e: any) => e.postingStatus === 'Posted' || e.approvalStatus === 'Posted';
   const visible = expenses.filter((e) => {
+    if (filterProjectId !== 'ALL' && e.projectId !== filterProjectId) return false;
     if (filterStatus === 'ALL') return true;
     if (filterStatus === 'Posted') return isPosted(e);
     return e.approvalStatus === filterStatus;
@@ -133,6 +175,18 @@ export const ExpensesView: React.FC<{ onNavigate?: (p: string) => void }> = () =
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <select
+            value={filterProjectId}
+            onChange={(e) => setFilterProjectId(e.target.value)}
+            className="text-xs px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 max-w-[200px]"
+          >
+            <option value="ALL">All Projects</option>
+            {projects.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.projectCode} — {p.name}
+              </option>
+            ))}
+          </select>
+          <select
             value={filterStatus}
             onChange={(e) => setFilterStatus(e.target.value)}
             className="text-xs px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
@@ -145,7 +199,7 @@ export const ExpensesView: React.FC<{ onNavigate?: (p: string) => void }> = () =
           </select>
           <button
             type="button"
-            onClick={() => setShowAdd(!showAdd)}
+            onClick={() => (showAdd ? closeAdd() : setShowAdd(true))}
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#2563EB] hover:bg-blue-700 text-white text-xs font-semibold whitespace-nowrap shrink-0"
           >
             <Plus className="w-4 h-4" />
@@ -172,9 +226,8 @@ export const ExpensesView: React.FC<{ onNavigate?: (p: string) => void }> = () =
           className="bg-white dark:bg-slate-900 p-5 rounded-xl border border-slate-200 dark:border-slate-800 grid grid-cols-1 md:grid-cols-3 gap-3 text-xs"
         >
           <div>
-            <label className="block font-medium mb-1">Project *</label>
+            <label className="block font-medium mb-1">Project / Cost Center</label>
             <select
-              required
               value={form.projectId}
               onChange={(e) => setForm({ ...form, projectId: e.target.value })}
               className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
@@ -315,10 +368,28 @@ export const ExpensesView: React.FC<{ onNavigate?: (p: string) => void }> = () =
               Credit Purchase (Post to Accounts Payable)
             </label>
           </div>
+          <div>
+            <label className="block font-medium mb-1">Receipt / Voucher Link (Optional)</label>
+            <input
+              value={form.receiptUrl}
+              onChange={(e) => setForm({ ...form, receiptUrl: e.target.value })}
+              placeholder="https://... or Challan Scan ref"
+              className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+            />
+          </div>
+          <div>
+            <label className="block font-medium mb-1">Remarks / Site Notes</label>
+            <input
+              value={form.remarks}
+              onChange={(e) => setForm({ ...form, remarks: e.target.value })}
+              placeholder="Additional verification remarks"
+              className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+            />
+          </div>
           <div className="flex items-end justify-end gap-2">
             <button
               type="button"
-              onClick={() => setShowAdd(false)}
+              onClick={closeAdd}
               className="px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700"
             >
               Cancel
@@ -356,16 +427,34 @@ export const ExpensesView: React.FC<{ onNavigate?: (p: string) => void }> = () =
                   <div className="text-[11px] text-slate-400 tabular-nums">{e.expenseDate}</div>
                 </td>
                 <td className="py-3 px-4">
-                  <div className="font-medium text-[#0F172A] dark:text-white">
-                    {e.projectName || 'Company Overhead'}
-                  </div>
+                  {e.projectId ? (
+                    <Link
+                      to={`/projects/${e.projectId}`}
+                      className="font-medium text-[#0F172A] dark:text-white hover:text-[#2563EB] hover:underline"
+                    >
+                      {e.projectName || 'View Project'}
+                    </Link>
+                  ) : (
+                    <div className="font-medium text-[#0F172A] dark:text-white">Company Overhead</div>
+                  )}
                   <div className="text-[11px] text-slate-500">{e.categoryName}</div>
                 </td>
                 <td className="py-3 px-4 max-w-xs">
                   <div className="text-slate-700 dark:text-slate-200">{e.description}</div>
                   <div className="text-[11px] text-slate-400">
-                    {e.supplierName || e.contractorName || e.paymentMethod}
+                    {e.supplierId ? (
+                      <Link to="/suppliers" className="hover:underline text-[#2563EB]">
+                        {e.supplierName}
+                      </Link>
+                    ) : e.contractorId ? (
+                      <Link to="/contractors" className="hover:underline text-[#2563EB]">
+                        {e.contractorName}
+                      </Link>
+                    ) : (
+                      e.supplierName || e.contractorName || e.paymentMethod
+                    )}
                     {e.voucherNumber ? ` · Voucher ${e.voucherNumber}` : ''}
+                    {e.remarks ? ` · ${e.remarks}` : ''}
                   </div>
                 </td>
                 <td className="py-3 px-4 font-mono">{e.invoiceNumber || '—'}</td>
@@ -446,17 +535,21 @@ export const ExpensesView: React.FC<{ onNavigate?: (p: string) => void }> = () =
 /* -------------------------------------------------------------------------- */
 /* 2. DOUBLE-ENTRY COMPANY LEDGER, TRIAL BALANCE & BANK ACCOUNTS              */
 /* -------------------------------------------------------------------------- */
-export const LedgerView: React.FC<{ mode?: 'company' | 'project' | 'cash' | 'bank' }> = ({
-  mode = 'company',
-}) => {
+export const LedgerView: React.FC<{
+  mode?: 'company' | 'project' | 'cash' | 'bank';
+  openCreate?: boolean;
+  createKey?: string;
+}> = ({ mode = 'company', openCreate, createKey }) => {
+  const [searchParams, setSearchParams] = useSearchParams();
   const [ledger, setLedger] = useState<any>({ accounts: [], entries: [], banks: [], reconciliations: [] });
   const [projects, setProjects] = useState<any[]>([]);
   const [periods, setPeriods] = useState<any[]>([]);
-  const [filterProjectId, setFilterProjectId] = useState<string>('all');
+  const [filterProjectId, setFilterProjectId] = useState<string>(searchParams.get('projectId') || 'all');
+  const defaultTab = mode === 'cash' || mode === 'bank' ? 'banks' : 'journal';
   const [tab, setTab] = useState<'journal' | 'trial' | 'banks' | 'periods'>(
-    mode === 'cash' || mode === 'bank' ? 'banks' : 'journal'
+    (searchParams.get('tab') as any) || defaultTab
   );
-  const [showVoucher, setShowVoucher] = useState(false);
+  const [showVoucher, setShowVoucher] = useState(Boolean(openCreate));
   const [error, setError] = useState('');
 
   const [periodForm, setPeriodForm] = useState({
@@ -475,8 +568,23 @@ export const LedgerView: React.FC<{ mode?: 'company' | 'project' | 'cash' | 'ban
   ]);
 
   useEffect(() => {
-    setTab(mode === 'cash' || mode === 'bank' ? 'banks' : 'journal');
-  }, [mode]);
+    const tParam = searchParams.get('tab') as 'journal' | 'trial' | 'banks' | 'periods' | null;
+    if (tParam) setTab(tParam);
+    else setTab(mode === 'cash' || mode === 'bank' ? 'banks' : 'journal');
+  }, [mode, searchParams]);
+
+  useEffect(() => {
+    if (openCreate) {
+      setShowVoucher(true);
+    }
+  }, [openCreate, createKey]);
+
+  const switchTab = (nextTab: 'journal' | 'trial' | 'banks' | 'periods') => {
+    setTab(nextTab);
+    const next = new URLSearchParams(searchParams);
+    next.set('tab', nextTab);
+    setSearchParams(next, { replace: true });
+  };
 
   const loadLedger = async () => {
     const [data, projRows, periodRows] = await Promise.all([
@@ -618,28 +726,28 @@ export const LedgerView: React.FC<{ mode?: 'company' | 'project' | 'cash' | 'ban
           <div className="flex rounded-lg border border-slate-200 dark:border-slate-700 overflow-hidden text-xs">
             <button
               type="button"
-              onClick={() => setTab('journal')}
+              onClick={() => switchTab('journal')}
               className={`px-3 py-1.5 font-medium ${tab === 'journal' ? 'bg-[#0F172A] text-white' : 'bg-white dark:bg-slate-800'}`}
             >
               Journal Entries
             </button>
             <button
               type="button"
-              onClick={() => setTab('trial')}
+              onClick={() => switchTab('trial')}
               className={`px-3 py-1.5 font-medium ${tab === 'trial' ? 'bg-[#0F172A] text-white' : 'bg-white dark:bg-slate-800'}`}
             >
               Trial Balance
             </button>
             <button
               type="button"
-              onClick={() => setTab('banks')}
+              onClick={() => switchTab('banks')}
               className={`px-3 py-1.5 font-medium ${tab === 'banks' ? 'bg-[#0F172A] text-white' : 'bg-white dark:bg-slate-800'}`}
             >
               Cash &amp; Bank
             </button>
             <button
               type="button"
-              onClick={() => setTab('periods')}
+              onClick={() => switchTab('periods')}
               className={`px-3 py-1.5 font-medium ${tab === 'periods' ? 'bg-[#0F172A] text-white' : 'bg-white dark:bg-slate-800'}`}
             >
               Fiscal Periods
@@ -769,8 +877,18 @@ export const LedgerView: React.FC<{ mode?: 'company' | 'project' | 'cash' | 'ban
                     setLines(next);
                   }}
                   placeholder="Credit"
-                  className="col-span-2 px-2.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-right tabular-nums"
+                  className={`${lines.length > 2 ? 'col-span-1' : 'col-span-2'} px-2.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-right tabular-nums`}
                 />
+                {lines.length > 2 && (
+                  <button
+                    type="button"
+                    aria-label="Remove journal line"
+                    onClick={() => setLines(lines.filter((_, i) => i !== idx))}
+                    className="col-span-1 flex justify-center p-2 text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-lg"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                )}
               </div>
             ))}
           </div>
@@ -833,6 +951,14 @@ export const LedgerView: React.FC<{ mode?: 'company' | 'project' | 'cash' | 'ban
                   <span className="tabular-nums text-slate-500">{je.entryDate}</span>
                   <span className="text-slate-400">·</span>
                   <span className="font-semibold text-[#0F172A] dark:text-white">{je.description}</span>
+                  {je.projectId && (
+                    <>
+                      <span className="text-slate-400">·</span>
+                      <Link to={`/projects/${je.projectId}`} className="text-[#2563EB] hover:underline font-medium">
+                        {projects.find((p) => p.id === je.projectId)?.name || 'Project'}
+                      </Link>
+                    </>
+                  )}
                 </div>
                 <div className="flex items-center gap-3">
                   <span
@@ -1021,23 +1147,33 @@ export const LedgerView: React.FC<{ mode?: 'company' | 'project' | 'cash' | 'ban
 /* -------------------------------------------------------------------------- */
 /* 3. INVOICES & ACCOUNTS RECEIVABLE                                          */
 /* -------------------------------------------------------------------------- */
-export const InvoicesView: React.FC<{ mode?: 'invoices' | 'receivable' }> = ({ mode = 'invoices' }) => {
+export const InvoicesView: React.FC<{
+  mode?: 'invoices' | 'receivable';
+  openCreate?: boolean;
+  createKey?: string;
+}> = ({ mode = 'invoices', openCreate, createKey }) => {
+  const [searchParams, setSearchParams] = useSearchParams();
   const [invoices, setInvoices] = useState<any[]>([]);
   const [creditNotes, setCreditNotes] = useState<any[]>([]);
   const [projects, setProjects] = useState<any[]>([]);
   const [banks, setBanks] = useState<any[]>([]);
-  const [subTab, setSubTab] = useState<'invoices' | 'credits'>('invoices');
-  const [showCreate, setShowCreate] = useState(false);
+  const [subTab, setSubTab] = useState<'invoices' | 'credits'>(
+    searchParams.get('tab') === 'credits' ? 'credits' : 'invoices'
+  );
+  const [showCreate, setShowCreate] = useState(Boolean(openCreate));
   const [showCreateCn, setShowCreateCn] = useState(false);
   const [payingInv, setPayingInv] = useState<any>(null);
   const [payAmount, setPayAmount] = useState('');
   const [payMethod, setPayMethod] = useState('Bank Transfer');
   const [bankId, setBankId] = useState('');
+  const [payRef, setPayRef] = useState('');
   const [error, setError] = useState('');
 
   const [form, setForm] = useState({
     projectId: '',
     invoiceType: 'Progress Payment',
+    invoiceDate: new Date().toISOString().slice(0, 10),
+    dueDate: new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10),
     subtotal: '',
     taxRate: '7.5',
     retentionAmount: '0',
@@ -1046,9 +1182,31 @@ export const InvoicesView: React.FC<{ mode?: 'invoices' | 'receivable' }> = ({ m
 
   const [cnForm, setCnForm] = useState({
     invoiceId: '',
+    creditDate: new Date().toISOString().slice(0, 10),
     amount: '',
     reason: 'Scope adjustment / client credit',
   });
+
+  useEffect(() => {
+    if (openCreate) {
+      setShowCreate(true);
+      setSubTab('invoices');
+    }
+  }, [openCreate, createKey]);
+
+  useEffect(() => {
+    const tParam = searchParams.get('tab');
+    if (tParam === 'credits' || tParam === 'invoices') {
+      setSubTab(tParam);
+    }
+  }, [searchParams]);
+
+  const switchSubTab = (nextTab: 'invoices' | 'credits') => {
+    setSubTab(nextTab);
+    const next = new URLSearchParams(searchParams);
+    next.set('tab', nextTab);
+    setSearchParams(next, { replace: true });
+  };
 
   const loadData = async () => {
     const [invRows, cnRows, projRows, ledgerData] = await Promise.all([
@@ -1084,7 +1242,7 @@ export const InvoicesView: React.FC<{ mode?: 'invoices' | 'receivable' }> = ({ m
         }),
       });
       setShowCreate(false);
-      setForm((f) => ({ ...f, subtotal: '', notes: '' }));
+      setForm((f) => ({ ...f, subtotal: '', retentionAmount: '0', notes: '' }));
       await loadData();
     } catch (err: any) {
       setError(err.message || 'Failed to issue invoice');
@@ -1099,6 +1257,7 @@ export const InvoicesView: React.FC<{ mode?: 'invoices' | 'receivable' }> = ({ m
         method: 'POST',
         body: JSON.stringify({
           invoiceId: cnForm.invoiceId,
+          creditDate: cnForm.creditDate,
           amount: Number(cnForm.amount),
           reason: cnForm.reason,
         }),
@@ -1126,11 +1285,13 @@ export const InvoicesView: React.FC<{ mode?: 'invoices' | 'receivable' }> = ({ m
           amount: Number(payAmount),
           paymentMethod: payMethod,
           bankAccountId: bankId || undefined,
+          referenceNumber: payRef,
           notes: `Receipt against ${payingInv.invoiceNumber}`,
         }),
       });
       setPayingInv(null);
       setPayAmount('');
+      setPayRef('');
       await loadData();
     } catch (err: any) {
       setError(err.message || 'Failed to record collection');
@@ -1163,14 +1324,14 @@ export const InvoicesView: React.FC<{ mode?: 'invoices' | 'receivable' }> = ({ m
             <div className="flex rounded-lg border border-slate-200 dark:border-slate-700 overflow-hidden text-xs">
               <button
                 type="button"
-                onClick={() => setSubTab('invoices')}
+                onClick={() => switchSubTab('invoices')}
                 className={`px-3 py-1.5 font-medium ${subTab === 'invoices' ? 'bg-[#0F172A] text-white' : 'bg-white dark:bg-slate-800'}`}
               >
                 Client Invoices ({invoices.length})
               </button>
               <button
                 type="button"
-                onClick={() => setSubTab('credits')}
+                onClick={() => switchSubTab('credits')}
                 className={`px-3 py-1.5 font-medium ${subTab === 'credits' ? 'bg-[#0F172A] text-white' : 'bg-white dark:bg-slate-800'}`}
               >
                 Credit Notes ({creditNotes.length})
@@ -1208,6 +1369,15 @@ export const InvoicesView: React.FC<{ mode?: 'invoices' | 'receivable' }> = ({ m
           onSubmit={handleCreate}
           className="bg-white dark:bg-slate-900 p-5 rounded-xl border border-slate-200 dark:border-slate-800 grid grid-cols-1 md:grid-cols-3 gap-3 text-xs"
         >
+          {projects.length === 0 && (
+            <div className="md:col-span-3 p-3 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200">
+              No projects found.{' '}
+              <Link to="/projects/new" className="underline font-semibold">
+                Create a Project first
+              </Link>{' '}
+              before issuing an invoice.
+            </div>
+          )}
           <div>
             <label className="block font-medium mb-1">Project *</label>
             <select
@@ -1242,27 +1412,61 @@ export const InvoicesView: React.FC<{ mode?: 'invoices' | 'receivable' }> = ({ m
               type="number"
               required
               min="1"
+              step="0.01"
               value={form.subtotal}
               onChange={(e) => setForm({ ...form, subtotal: e.target.value })}
               className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 tabular-nums"
             />
           </div>
           <div>
-            <label className="block font-medium mb-1">VAT Rate (%)</label>
+            <label className="block font-medium mb-1">Issue Date *</label>
             <input
-              type="number"
-              step="0.5"
-              value={form.taxRate}
-              onChange={(e) => setForm({ ...form, taxRate: e.target.value })}
-              className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 tabular-nums"
+              type="date"
+              required
+              value={form.invoiceDate}
+              onChange={(e) => setForm({ ...form, invoiceDate: e.target.value })}
+              className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
             />
           </div>
           <div>
+            <label className="block font-medium mb-1">Due Date *</label>
+            <input
+              type="date"
+              required
+              value={form.dueDate}
+              onChange={(e) => setForm({ ...form, dueDate: e.target.value })}
+              className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="block font-medium mb-1">VAT Rate (%)</label>
+              <input
+                type="number"
+                step="0.5"
+                value={form.taxRate}
+                onChange={(e) => setForm({ ...form, taxRate: e.target.value })}
+                className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 tabular-nums"
+              />
+            </div>
+            <div>
+              <label className="block font-medium mb-1">Retention (৳)</label>
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                value={form.retentionAmount}
+                onChange={(e) => setForm({ ...form, retentionAmount: e.target.value })}
+                className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 tabular-nums"
+              />
+            </div>
+          </div>
+          <div className="md:col-span-2">
             <label className="block font-medium mb-1">Notes</label>
             <input
               value={form.notes}
               onChange={(e) => setForm({ ...form, notes: e.target.value })}
-              placeholder="Stage reference"
+              placeholder="Stage reference & billing remarks"
               className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
             />
           </div>
@@ -1274,7 +1478,7 @@ export const InvoicesView: React.FC<{ mode?: 'invoices' | 'receivable' }> = ({ m
             >
               Cancel
             </button>
-            <button type="submit" className="px-4 py-2 rounded-lg bg-[#10B981] text-white font-semibold">
+            <button type="submit" disabled={projects.length === 0} className="px-4 py-2 rounded-lg bg-[#10B981] text-white font-semibold disabled:opacity-50">
               Issue &amp; Post AR
             </button>
           </div>
@@ -1284,9 +1488,9 @@ export const InvoicesView: React.FC<{ mode?: 'invoices' | 'receivable' }> = ({ m
       {payingInv && (
         <form
           onSubmit={handleCollect}
-          className="bg-blue-50/70 dark:bg-slate-900 p-4 rounded-xl border border-blue-200 dark:border-blue-800 grid grid-cols-1 md:grid-cols-4 gap-3 text-xs"
+          className="bg-blue-50/70 dark:bg-slate-900 p-4 rounded-xl border border-blue-200 dark:border-blue-800 grid grid-cols-1 md:grid-cols-5 gap-3 text-xs"
         >
-          <div className="md:col-span-4 font-semibold text-[#0F172A] dark:text-white">
+          <div className="md:col-span-5 font-semibold text-[#0F172A] dark:text-white">
             Collect Payment for {payingInv.invoiceNumber} — {payingInv.clientName || payingInv.projectName}
           </div>
           <input
@@ -1320,6 +1524,12 @@ export const InvoicesView: React.FC<{ mode?: 'invoices' | 'receivable' }> = ({ m
               </option>
             ))}
           </select>
+          <input
+            value={payRef}
+            onChange={(e) => setPayRef(e.target.value)}
+            placeholder="Cheque / Txn Ref"
+            className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800"
+          />
           <div className="flex items-center justify-end gap-2">
             <button
               type="button"
@@ -1340,7 +1550,7 @@ export const InvoicesView: React.FC<{ mode?: 'invoices' | 'receivable' }> = ({ m
           {showCreateCn && (
             <form
               onSubmit={handleCreateCreditNote}
-              className="bg-white dark:bg-slate-900 p-5 rounded-xl border border-slate-200 dark:border-slate-800 grid grid-cols-1 md:grid-cols-4 gap-3 text-xs"
+              className="bg-white dark:bg-slate-900 p-5 rounded-xl border border-slate-200 dark:border-slate-800 grid grid-cols-1 md:grid-cols-5 gap-3 text-xs"
             >
               <select
                 required
@@ -1354,6 +1564,13 @@ export const InvoicesView: React.FC<{ mode?: 'invoices' | 'receivable' }> = ({ m
                   </option>
                 ))}
               </select>
+              <input
+                type="date"
+                required
+                value={cnForm.creditDate}
+                onChange={(e) => setCnForm({ ...cnForm, creditDate: e.target.value })}
+                className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-transparent"
+              />
               <input
                 type="number"
                 required
@@ -1371,9 +1588,18 @@ export const InvoicesView: React.FC<{ mode?: 'invoices' | 'receivable' }> = ({ m
                 placeholder="Credit Reason *"
                 className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-transparent"
               />
-              <button type="submit" className="px-4 py-2 rounded-lg bg-[#10B981] text-white font-semibold">
-                Post Credit Note (DR Rev / CR AR)
-              </button>
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowCreateCn(false)}
+                  className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700"
+                >
+                  Cancel
+                </button>
+                <button type="submit" className="px-4 py-2 rounded-lg bg-[#10B981] text-white font-semibold">
+                  Post Credit Note
+                </button>
+              </div>
             </form>
           )}
 
@@ -1429,9 +1655,14 @@ export const InvoicesView: React.FC<{ mode?: 'invoices' | 'receivable' }> = ({ m
                   <tr key={inv.id}>
                     <td className="py-3 px-4 font-mono font-semibold text-[#2563EB]">{inv.invoiceNumber}</td>
                     <td className="py-3 px-4">
-                      <div className="font-medium">{inv.projectName}</div>
+                      <Link to={`/projects/${inv.projectId}`} className="font-medium hover:text-[#2563EB] hover:underline">
+                        {inv.projectName}
+                      </Link>
                       <div className="text-[11px] text-slate-400">
-                        {inv.clientName || 'Client'} · {inv.invoiceType}
+                        <Link to="/clients" className="hover:underline">
+                          {inv.clientName || 'Client'}
+                        </Link>{' '}
+                        · {inv.invoiceType}
                       </div>
                     </td>
                     <td className="py-3 px-4 tabular-nums text-slate-500">
@@ -1477,19 +1708,30 @@ export const PayablesView: React.FC = () => {
   const [expenses, setExpenses] = useState<any[]>([]);
   const [suppliers, setSuppliers] = useState<any[]>([]);
   const [contractors, setContractors] = useState<any[]>([]);
+  const [banks, setBanks] = useState<any[]>([]);
   const [settling, setSettling] = useState<any>(null);
   const [amount, setAmount] = useState('');
   const [method, setMethod] = useState('Bank Transfer');
+  const [bankAccountId, setBankAccountId] = useState('');
+  const [referenceNumber, setReferenceNumber] = useState('');
+  const [error, setError] = useState('');
 
   const loadData = async () => {
-    const [exps, sups, cons] = await Promise.all([
-      apiFetch('/api/expenses'),
-      apiFetch('/api/suppliers'),
-      apiFetch('/api/contractors'),
-    ]);
-    setExpenses(exps);
-    setSuppliers(sups);
-    setContractors(cons);
+    try {
+      const [exps, sups, cons, ledgerData] = await Promise.all([
+        apiFetch('/api/expenses'),
+        apiFetch('/api/suppliers'),
+        apiFetch('/api/contractors'),
+        apiFetch('/api/ledger').catch(() => ({ banks: [] })),
+      ]);
+      setExpenses(exps);
+      setSuppliers(sups);
+      setContractors(cons);
+      setBanks(ledgerData.banks || []);
+      if (!bankAccountId && ledgerData.banks?.length > 0) setBankAccountId(ledgerData.banks[0].id);
+    } catch (err: any) {
+      setError(err.message || 'Failed to load payables');
+    }
   };
 
   useEffect(() => {
@@ -1510,39 +1752,68 @@ export const PayablesView: React.FC = () => {
   const handleSettle = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!settling) return;
-    await apiFetch('/api/payments', {
-      method: 'POST',
-      body: JSON.stringify({
-        projectId: settling.projectId,
-        expenseId: settling.id,
-        paymentDirection: 'Outbound',
-        paymentType: 'Supplier Settlement',
-        amount: Number(amount),
-        paymentMethod: method,
-        notes: `Settlement for ${settling.expenseCode}`,
-      }),
-    });
-    setSettling(null);
-    await loadData();
+    setError('');
+    try {
+      await apiFetch('/api/payments', {
+        method: 'POST',
+        body: JSON.stringify({
+          projectId: settling.projectId,
+          expenseId: settling.id,
+          supplierId: settling.supplierId || undefined,
+          contractorId: settling.contractorId || undefined,
+          paymentDirection: 'Outbound',
+          paymentType: settling.contractorId ? 'Contractor Payout' : 'Supplier Settlement',
+          amount: Number(amount),
+          paymentMethod: method,
+          bankAccountId: bankAccountId || undefined,
+          referenceNumber,
+          notes: `Settlement for ${settling.expenseCode}`,
+        }),
+      });
+      setSettling(null);
+      setReferenceNumber('');
+      await loadData();
+    } catch (err: any) {
+      setError(err.message || 'Failed to settle bill');
+    }
   };
 
   return (
     <div className="space-y-4">
-      <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800">
-        <h1 className="font-display text-xl font-bold text-[#0F172A] dark:text-white">
-          Accounts Payable — Supplier &amp; Contractor Dues
-        </h1>
-        <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
-          Total Outstanding Payables: {formatBDT(totalPayable)} across {unpaidBills.length} open bills
-        </p>
+      <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="font-display text-xl font-bold text-[#0F172A] dark:text-white">
+            Accounts Payable — Supplier &amp; Contractor Dues
+          </h1>
+          <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
+            Total Outstanding Payables: {formatBDT(totalPayable)} across {unpaidBills.length} open bills
+          </p>
+        </div>
+        <div className="flex items-center gap-2 text-xs">
+          <Link to="/suppliers" className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 font-medium">
+            Suppliers
+          </Link>
+          <Link to="/contractors" className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 font-medium">
+            Contractors
+          </Link>
+          <Link to="/expenses" className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 font-medium">
+            Expenses
+          </Link>
+        </div>
       </div>
+
+      {error && (
+        <div className="p-3 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-800 text-xs text-red-700 dark:text-red-300">
+          {error}
+        </div>
+      )}
 
       {settling && (
         <form
           onSubmit={handleSettle}
-          className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-blue-300 dark:border-blue-800 grid grid-cols-1 md:grid-cols-4 gap-3 text-xs"
+          className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-blue-300 dark:border-blue-800 grid grid-cols-1 md:grid-cols-5 gap-3 text-xs"
         >
-          <div className="md:col-span-4 font-semibold">
+          <div className="md:col-span-5 font-semibold">
             Settle Bill {settling.expenseCode} ({settling.supplierName || settling.contractorName || settling.description})
           </div>
           <input
@@ -1551,6 +1822,7 @@ export const PayablesView: React.FC = () => {
             step="0.01"
             value={amount}
             onChange={(e) => setAmount(e.target.value)}
+            placeholder="Amount (৳)"
             className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 tabular-nums"
           />
           <select
@@ -1562,8 +1834,26 @@ export const PayablesView: React.FC = () => {
             <option>Cheque</option>
             <option>Cash</option>
             <option>bKash</option>
+            <option>Nagad</option>
           </select>
-          <div className="md:col-span-2 flex justify-end gap-2">
+          <select
+            value={bankAccountId}
+            onChange={(e) => setBankAccountId(e.target.value)}
+            className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+          >
+            {banks.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.accountName}
+              </option>
+            ))}
+          </select>
+          <input
+            value={referenceNumber}
+            onChange={(e) => setReferenceNumber(e.target.value)}
+            placeholder="Cheque / Txn Ref"
+            className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+          />
+          <div className="flex justify-end gap-2">
             <button
               type="button"
               onClick={() => setSettling(null)}
@@ -1572,7 +1862,7 @@ export const PayablesView: React.FC = () => {
               Cancel
             </button>
             <button type="submit" className="px-4 py-2 rounded-lg bg-[#10B981] text-white font-semibold">
-              Pay Supplier
+              Pay Vendor
             </button>
           </div>
         </form>
@@ -1679,12 +1969,12 @@ export const PayablesView: React.FC = () => {
 /* -------------------------------------------------------------------------- */
 /* 5. PAYMENTS & RECEIPTS REGISTER                                            */
 /* -------------------------------------------------------------------------- */
-export const PaymentsView: React.FC = () => {
+export const PaymentsView: React.FC<{ openCreate?: boolean; createKey?: string }> = ({ openCreate, createKey }) => {
   const [payments, setPayments] = useState<any[]>([]);
   const [projects, setProjects] = useState<any[]>([]);
   const [invoices, setInvoices] = useState<any[]>([]);
   const [banks, setBanks] = useState<any[]>([]);
-  const [showAdd, setShowAdd] = useState(false);
+  const [showAdd, setShowAdd] = useState(Boolean(openCreate));
   const [allocatingPay, setAllocatingPay] = useState<any>(null);
   const [allocInvoiceId, setAllocInvoiceId] = useState('');
   const [allocAmount, setAllocAmount] = useState('');
@@ -1702,6 +1992,10 @@ export const PaymentsView: React.FC = () => {
     isAdvance: true,
     notes: '',
   });
+
+  useEffect(() => {
+    if (openCreate) setShowAdd(true);
+  }, [openCreate, createKey]);
 
   const loadData = async () => {
     const [payRows, projRows, invRows, ledgerData] = await Promise.all([
@@ -1788,18 +2082,44 @@ export const PaymentsView: React.FC = () => {
             <label className="block font-medium mb-1">Direction</label>
             <select
               value={form.paymentDirection}
-              onChange={(e) =>
+              onChange={(e) => {
+                const dir = e.target.value;
                 setForm({
                   ...form,
-                  paymentDirection: e.target.value,
-                  isAdvance: e.target.value === 'Inbound',
-                })
-              }
+                  paymentDirection: dir,
+                  isAdvance: dir === 'Inbound',
+                  paymentType: dir === 'Inbound' ? 'Client Advance' : 'Supplier Settlement',
+                });
+              }}
               className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
             >
               <option value="Inbound">Inbound (Client Receipt / Advance)</option>
               <option value="Outbound">Outbound (Supplier / Contractor)</option>
             </select>
+          </div>
+          <div>
+            <label className="block font-medium mb-1">Payment Category / Type</label>
+            <select
+              value={form.paymentType}
+              onChange={(e) => setForm({ ...form, paymentType: e.target.value })}
+              className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+            >
+              <option>Client Advance</option>
+              <option>Progress Payment</option>
+              <option>Invoice Settlement</option>
+              <option>Supplier Settlement</option>
+              <option>Contractor Payout</option>
+            </select>
+          </div>
+          <div>
+            <label className="block font-medium mb-1">Payment Date *</label>
+            <input
+              type="date"
+              required
+              value={form.paymentDate}
+              onChange={(e) => setForm({ ...form, paymentDate: e.target.value })}
+              className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+            />
           </div>
           <div>
             <label className="block font-medium mb-1">Project</label>
@@ -1808,6 +2128,7 @@ export const PaymentsView: React.FC = () => {
               onChange={(e) => setForm({ ...form, projectId: e.target.value })}
               className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
             >
+              <option value="">General Company</option>
               {projects.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.projectCode} — {p.name}
@@ -1821,6 +2142,7 @@ export const PaymentsView: React.FC = () => {
               type="number"
               required
               min="1"
+              step="0.01"
               value={form.amount}
               onChange={(e) => setForm({ ...form, amount: e.target.value })}
               className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 tabular-nums"
@@ -1854,6 +2176,15 @@ export const PaymentsView: React.FC = () => {
               ))}
             </select>
           </div>
+          <div>
+            <label className="block font-medium mb-1">Cheque / Txn Reference #</label>
+            <input
+              value={form.referenceNumber}
+              onChange={(e) => setForm({ ...form, referenceNumber: e.target.value })}
+              placeholder="e.g. CHQ-4410 / TXN9981"
+              className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+            />
+          </div>
           <div className="flex items-center gap-2 pt-5">
             <input
               id="isAdvPay"
@@ -1867,7 +2198,7 @@ export const PaymentsView: React.FC = () => {
             <input
               value={form.notes}
               onChange={(e) => setForm({ ...form, notes: e.target.value })}
-              placeholder="Cheque # / Transaction reference & notes"
+              placeholder="Notes / narration"
               className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
             />
           </div>
@@ -1975,9 +2306,25 @@ export const PaymentsView: React.FC = () => {
                   </span>
                 </td>
                 <td className="py-3 px-4">
-                  <div className="font-medium">{p.projectName || 'General'}</div>
+                  {p.projectId ? (
+                    <Link to={`/projects/${p.projectId}`} className="font-medium hover:text-[#2563EB] hover:underline">
+                      {p.projectName || 'View Project'}
+                    </Link>
+                  ) : (
+                    <div className="font-medium">General</div>
+                  )}
                   <div className="text-[11px] text-slate-400">
-                    {p.clientName || p.supplierName || p.paymentType}
+                    {p.clientId ? (
+                      <Link to="/clients" className="hover:underline">
+                        {p.clientName || p.paymentType}
+                      </Link>
+                    ) : p.supplierId ? (
+                      <Link to="/suppliers" className="hover:underline">
+                        {p.supplierName || p.paymentType}
+                      </Link>
+                    ) : (
+                      p.clientName || p.supplierName || p.paymentType
+                    )}
                   </div>
                 </td>
                 <td className="py-3 px-4">
@@ -2079,9 +2426,14 @@ export const ProfitLossView: React.FC = () => {
             {rows.map(({ project, metrics }) => (
               <tr key={project.id}>
                 <td className="py-3 px-4">
-                  <div className="font-semibold text-[#0F172A] dark:text-white">{project.name}</div>
+                  <Link to={`/projects/${project.id}`} className="font-semibold text-[#0F172A] dark:text-white hover:text-[#2563EB] hover:underline">
+                    {project.name}
+                  </Link>
                   <div className="text-[11px] font-mono text-slate-400">
-                    {project.projectCode} · {project.status}
+                    <Link to={`/projects/${project.id}`} className="hover:underline">
+                      {project.projectCode}
+                    </Link>{' '}
+                    · {project.status}
                   </div>
                 </td>
                 <td className="py-3 px-4 text-right tabular-nums">{formatBDT(metrics.totalContractValue)}</td>
@@ -2108,12 +2460,25 @@ export const ProfitLossView: React.FC = () => {
 /* 7. FINANCIAL STATEMENTS (TB, INCOME STATEMENT, BALANCE SHEET, CASH FLOW)   */
 /* -------------------------------------------------------------------------- */
 export const FinancialStatementsView: React.FC = () => {
+  const [searchParams, setSearchParams] = useSearchParams();
   const [data, setData] = useState<any>(null);
   const [projects, setProjects] = useState<any[]>([]);
-  const [fromDate, setFromDate] = useState('');
-  const [toDate, setToDate] = useState('');
-  const [projectId, setProjectId] = useState('all');
-  const [tab, setTab] = useState<'tb' | 'pnl' | 'bs' | 'cf'>('pnl');
+  const [fromDate, setFromDate] = useState(searchParams.get('from') || '');
+  const [toDate, setToDate] = useState(searchParams.get('to') || '');
+  const [projectId, setProjectId] = useState(searchParams.get('projectId') || 'all');
+  const [tab, setTab] = useState<'tb' | 'pnl' | 'bs' | 'cf'>((searchParams.get('tab') as any) || 'pnl');
+
+  useEffect(() => {
+    const tParam = searchParams.get('tab') as 'tb' | 'pnl' | 'bs' | 'cf' | null;
+    if (tParam) setTab(tParam);
+  }, [searchParams]);
+
+  const switchTab = (nextTab: 'tb' | 'pnl' | 'bs' | 'cf') => {
+    setTab(nextTab);
+    const next = new URLSearchParams(searchParams);
+    next.set('tab', nextTab);
+    setSearchParams(next, { replace: true });
+  };
 
   const loadStatements = async () => {
     const qs = new URLSearchParams();
@@ -2191,7 +2556,7 @@ export const FinancialStatementsView: React.FC = () => {
             <button
               key={tItem.id}
               type="button"
-              onClick={() => setTab(tItem.id as any)}
+              onClick={() => switchTab(tItem.id as any)}
               className={`px-3.5 py-1.5 rounded-lg font-semibold ${
                 tab === tItem.id
                   ? 'bg-[#0F172A] dark:bg-[#2563EB] text-white'

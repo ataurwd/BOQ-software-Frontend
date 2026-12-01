@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Plus, Printer, Download, FileSpreadsheet, EyeOff } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { formatBDT } from '../utils/accounting';
@@ -8,15 +9,32 @@ import { BoqWizLogo } from './BoqWizLogo';
 interface QuotationsViewProps {
   company: any;
   canExposeCost: boolean;
+  openCreate?: boolean;
+  createKey?: string;
+  initialQuotationId?: string;
+  initialProjectId?: string;
+  onCloseCreate?: () => void;
 }
 
-export const QuotationsView: React.FC<QuotationsViewProps> = ({ company, canExposeCost }) => {
+export const QuotationsView: React.FC<QuotationsViewProps> = ({
+  company,
+  canExposeCost,
+  openCreate,
+  createKey,
+  initialQuotationId,
+  initialProjectId,
+  onCloseCreate,
+}) => {
+  const location = useLocation();
+  const navigate = useNavigate();
   const [quotations, setQuotations] = useState<any[]>([]);
   const [boqs, setBoqs] = useState<any[]>([]);
   const [selected, setSelected] = useState<any>(null);
-  const [showCreate, setShowCreate] = useState(false);
+  const [showCreate, setShowCreate] = useState(Boolean(openCreate));
   const [workflowMsg, setWorkflowMsg] = useState('');
   const [workflowErr, setWorkflowErr] = useState('');
+  const [createErr, setCreateErr] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
   const [form, setForm] = useState({
     boqId: '',
@@ -29,18 +47,46 @@ export const QuotationsView: React.FC<QuotationsViewProps> = ({ company, canExpo
     taxRate: '7.5',
     taxInclusive: false,
     exposeInternalCost: false,
+    terms: '',
+    warranty: '',
+    exclusions: '',
   });
+
+  useEffect(() => {
+    if (openCreate) {
+      setShowCreate(true);
+      setCreateErr('');
+    }
+  }, [openCreate, createKey]);
+
+  const closeCreateModal = () => {
+    setShowCreate(false);
+    setCreateErr('');
+    if (openCreate) {
+      if (onCloseCreate) onCloseCreate();
+      else navigate('/quotations', { replace: true });
+    } else if (new URLSearchParams(location.search).has('new')) {
+      navigate(location.pathname, { replace: true });
+    }
+  };
 
   const loadData = async () => {
     const [qRows, bRows] = await Promise.all([apiFetch('/api/quotations'), apiFetch('/api/boqs')]);
     setQuotations(qRows);
     setBoqs(bRows);
-    if (!selected && qRows.length > 0) setSelected(qRows[0]);
-    if (bRows.length > 0 && !form.boqId) {
+    if (initialQuotationId) {
+      const target = qRows.find((q: any) => q.id === initialQuotationId);
+      if (target) setSelected(target);
+    } else if (!selected && qRows.length > 0) {
+      setSelected(qRows[0]);
+    }
+    if (bRows.length > 0 && (!form.boqId || initialProjectId)) {
+      const preferred =
+        (initialProjectId ? bRows.find((b: any) => b.projectId === initialProjectId) : null) || bRows[0];
       setForm((f) => ({
         ...f,
-        boqId: bRows[0].id,
-        boqVersionId: bRows[0].activeVersionId || bRows[0].versions?.[0]?.id || '',
+        boqId: preferred.id,
+        boqVersionId: preferred.activeVersionId || preferred.versions?.[0]?.id || '',
       }));
     }
   };
@@ -49,31 +95,53 @@ export const QuotationsView: React.FC<QuotationsViewProps> = ({ company, canExpo
     loadData();
   }, []);
 
+  useEffect(() => {
+    if (initialQuotationId && quotations.length > 0) {
+      const target = quotations.find((q) => q.id === initialQuotationId);
+      if (target) setSelected(target);
+    }
+  }, [initialQuotationId, quotations]);
+
   const selectedBoq = boqs.find((b) => b.id === form.boqId);
 
   const handleGenerate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedBoq) return;
-    const created = await apiFetch('/api/quotations', {
-      method: 'POST',
-      body: JSON.stringify({
-        projectId: selectedBoq.projectId,
-        boqVersionId: form.boqVersionId,
-        quotationType: form.quotationType,
-        discountAmount: Number(form.discountAmount) || 0,
-        designFee: Number(form.designFee) || 0,
-        transportFee: Number(form.transportFee) || 0,
-        installationFee: Number(form.installationFee) || 0,
-        taxRate: Number(form.taxRate) || 0,
-        taxInclusive: form.taxInclusive,
-        exposeInternalCost: canExposeCost && form.exposeInternalCost,
-      }),
-    });
-    setShowCreate(false);
-    await loadData();
-    const updated = await apiFetch('/api/quotations');
-    const found = updated.find((q: any) => q.id === created.id);
-    if (found) setSelected(found);
+    if (!selectedBoq) {
+      setCreateErr('Please create a BOQ Schedule first.');
+      return;
+    }
+    setCreateErr('');
+    setSubmitting(true);
+    try {
+      const created = await apiFetch('/api/quotations', {
+        method: 'POST',
+        body: JSON.stringify({
+          projectId: selectedBoq.projectId,
+          boqVersionId: form.boqVersionId,
+          quotationType: form.quotationType,
+          discountAmount: Number(form.discountAmount) || 0,
+          designFee: Number(form.designFee) || 0,
+          transportFee: Number(form.transportFee) || 0,
+          installationFee: Number(form.installationFee) || 0,
+          taxRate: Number(form.taxRate) || 0,
+          taxInclusive: form.taxInclusive,
+          exposeInternalCost: canExposeCost && form.exposeInternalCost,
+          terms: form.terms,
+          warranty: form.warranty,
+          exclusions: form.exclusions,
+        }),
+      });
+      setShowCreate(false);
+      await loadData();
+      const updated = await apiFetch('/api/quotations');
+      const found = updated.find((q: any) => q.id === created.id);
+      if (found) setSelected(found);
+      navigate(`/quotations/${created.id}`, { replace: true });
+    } catch (err: any) {
+      setCreateErr(err.message || 'Failed to generate quotation');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const handleStatusTransition = async (status: string) => {
@@ -172,11 +240,11 @@ export const QuotationsView: React.FC<QuotationsViewProps> = ({ company, canExpo
         {/* Left List */}
         <div className="no-print lg:col-span-4 space-y-2.5">
           {quotations.map((q) => (
-            <button
+            <Link
               key={q.id}
-              type="button"
+              to={`/quotations/${q.id}`}
               onClick={() => setSelected(q)}
-              className={`w-full text-left p-4 rounded-xl border transition-colors ${
+              className={`block w-full text-left p-4 rounded-xl border transition-colors ${
                 selected?.id === q.id
                   ? 'bg-white dark:bg-slate-900 border-[#2563EB] ring-1 ring-[#2563EB]'
                   : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/50'
@@ -205,7 +273,7 @@ export const QuotationsView: React.FC<QuotationsViewProps> = ({ company, canExpo
                   {formatBDT(q.grandTotal)}
                 </span>
               </div>
-            </button>
+            </Link>
           ))}
         </div>
 
@@ -344,12 +412,24 @@ export const QuotationsView: React.FC<QuotationsViewProps> = ({ company, canExpo
               <div className="grid sm:grid-cols-2 gap-4 text-xs bg-slate-50 dark:bg-slate-800/50 p-4 rounded-lg">
                 <div>
                   <div className="text-slate-500">Prepared For</div>
-                  <div className="font-bold text-sm mt-0.5">{selected.clientName}</div>
+                  <div className="font-bold text-sm mt-0.5">
+                    <Link to="/clients" className="hover:text-[#2563EB] hover:underline">
+                      {selected.clientName || 'Direct Client'}
+                    </Link>
+                  </div>
                   <div className="text-slate-600 dark:text-slate-300 mt-0.5">{selected.clientAddress}</div>
                 </div>
                 <div>
                   <div className="text-slate-500">Project Scope</div>
-                  <div className="font-bold text-sm mt-0.5">{selected.projectName}</div>
+                  <div className="font-bold text-sm mt-0.5">
+                    {selected.projectId ? (
+                      <Link to={`/projects/${selected.projectId}`} className="text-[#2563EB] hover:underline">
+                        {selected.projectName}
+                      </Link>
+                    ) : (
+                      selected.projectName
+                    )}
+                  </div>
                   <div className="text-slate-600 dark:text-slate-300 mt-0.5">Currency: Bangladeshi Taka (BDT ৳)</div>
                 </div>
               </div>
@@ -476,45 +556,60 @@ export const QuotationsView: React.FC<QuotationsViewProps> = ({ company, canExpo
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">
           <form
             onSubmit={handleGenerate}
-            className="w-full max-w-md rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 space-y-3.5 text-xs"
+            className="w-full max-w-xl rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 space-y-3.5 text-xs max-h-[90vh] overflow-y-auto"
           >
             <h3 className="font-display text-base font-bold">Generate Quotation from BOQ</h3>
-            <div>
-              <label className="block font-semibold mb-1">Source BOQ</label>
-              <select
-                value={form.boqId}
-                onChange={(e) => {
-                  const b = boqs.find((x) => x.id === e.target.value);
-                  setForm({
-                    ...form,
-                    boqId: e.target.value,
-                    boqVersionId: b?.activeVersionId || b?.versions?.[0]?.id || '',
-                  });
-                }}
-                className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
-              >
-                {boqs.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.boqCode} · {b.title}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block font-semibold mb-1">BOQ Version</label>
-              <select
-                value={form.boqVersionId}
-                onChange={(e) => setForm({ ...form, boqVersionId: e.target.value })}
-                className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
-              >
-                {(selectedBoq?.versions || []).map((v: any) => (
-                  <option key={v.id} value={v.id}>
-                    {v.versionLabel}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="grid grid-cols-2 gap-3">
+            {createErr && (
+              <div className="p-2.5 rounded-lg bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-red-700 dark:text-red-300">
+                {createErr}
+              </div>
+            )}
+            {boqs.length === 0 && (
+              <div className="p-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200">
+                No BOQ Schedules exist yet.{' '}
+                <Link to="/boqs/new" onClick={() => setShowCreate(false)} className="underline font-semibold">
+                  Create a BOQ Schedule first
+                </Link>
+                .
+              </div>
+            )}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block font-semibold mb-1">Source BOQ *</label>
+                <select
+                  required
+                  value={form.boqId}
+                  onChange={(e) => {
+                    const b = boqs.find((x) => x.id === e.target.value);
+                    setForm({
+                      ...form,
+                      boqId: e.target.value,
+                      boqVersionId: b?.activeVersionId || b?.versions?.[0]?.id || '',
+                    });
+                  }}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
+                >
+                  {boqs.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.boqCode} · {b.title}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">BOQ Version</label>
+                <select
+                  value={form.boqVersionId}
+                  onChange={(e) => setForm({ ...form, boqVersionId: e.target.value })}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
+                >
+                  {(selectedBoq?.versions || []).map((v: any) => (
+                    <option key={v.id} value={v.id}>
+                      {v.versionLabel}
+                    </option>
+                  ))}
+                </select>
+              </div>
               <div>
                 <label className="block font-semibold mb-1">Quotation Type</label>
                 <select
@@ -552,12 +647,58 @@ export const QuotationsView: React.FC<QuotationsViewProps> = ({ company, canExpo
                 />
               </div>
               <div>
+                <label className="block font-semibold mb-1">Transport Fee (BDT)</label>
+                <input
+                  type="number"
+                  value={form.transportFee}
+                  onChange={(e) => setForm({ ...form, transportFee: e.target.value })}
+                  className="w-full px-3 py-2 font-mono rounded-lg border border-slate-200 dark:border-slate-700 bg-transparent"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Installation Fee (BDT)</label>
+                <input
+                  type="number"
+                  value={form.installationFee}
+                  onChange={(e) => setForm({ ...form, installationFee: e.target.value })}
+                  className="w-full px-3 py-2 font-mono rounded-lg border border-slate-200 dark:border-slate-700 bg-transparent"
+                />
+              </div>
+              <div>
                 <label className="block font-semibold mb-1">Discount (BDT)</label>
                 <input
                   type="number"
                   value={form.discountAmount}
                   onChange={(e) => setForm({ ...form, discountAmount: e.target.value })}
                   className="w-full px-3 py-2 font-mono rounded-lg border border-slate-200 dark:border-slate-700 bg-transparent"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block font-semibold mb-1">Payment Terms &amp; Conditions (Optional override)</label>
+                <textarea
+                  rows={2}
+                  value={form.terms}
+                  onChange={(e) => setForm({ ...form, terms: e.target.value })}
+                  placeholder="Leave blank to use Company Settings default payment schedule"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-transparent"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Warranty Clause</label>
+                <input
+                  value={form.warranty}
+                  onChange={(e) => setForm({ ...form, warranty: e.target.value })}
+                  placeholder="Default company warranty"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-transparent"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Exclusions</label>
+                <input
+                  value={form.exclusions}
+                  onChange={(e) => setForm({ ...form, exclusions: e.target.value })}
+                  placeholder="Default exclusions"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-transparent"
                 />
               </div>
             </div>
@@ -580,11 +721,11 @@ export const QuotationsView: React.FC<QuotationsViewProps> = ({ company, canExpo
               </label>
             )}
             <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setShowCreate(false)} className="px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700">
+              <button type="button" onClick={closeCreateModal} className="px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700">
                 Cancel
               </button>
-              <button type="submit" className="px-4 py-2 rounded-lg bg-[#2563EB] text-white font-semibold">
-                Generate Quotation
+              <button type="submit" disabled={submitting || boqs.length === 0} className="px-4 py-2 rounded-lg bg-[#2563EB] text-white font-semibold disabled:opacity-50">
+                {submitting ? 'Generating...' : 'Generate Quotation'}
               </button>
             </div>
           </form>

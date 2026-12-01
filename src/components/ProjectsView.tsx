@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Plus, ArrowLeft, CheckCircle2, FileText, MapPin } from 'lucide-react';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { Plus, ArrowLeft, CheckCircle2, FileText, MapPin, ExternalLink } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { formatBDT } from '../utils/accounting';
 
@@ -36,22 +37,33 @@ const PROJECT_STATUSES = [
 
 interface ProjectsViewProps {
   selectedProjectId?: string | null;
+  openCreate?: boolean;
+  createKey?: string;
   onSelectProject: (id: string | null) => void;
   onOpenBoq: (boqId: string) => void;
+  onCloseCreate?: () => void;
 }
 
 export const ProjectsView: React.FC<ProjectsViewProps> = ({
   selectedProjectId,
+  openCreate,
+  createKey,
   onSelectProject,
-  onOpenBoq,
+  onOpenBoq: _onOpenBoq,
+  onCloseCreate,
 }) => {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [projects, setProjects] = useState<any[]>([]);
   const [clients, setClients] = useState<any[]>([]);
   const [workspace, setWorkspace] = useState<any>(null);
-  const [activeTab, setActiveTab] = useState<string>('Overview');
+  const [activeTab, setActiveTab] = useState<string>(searchParams.get('tab') || 'Overview');
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
-  const [showCreate, setShowCreate] = useState(false);
+  const [showCreate, setShowCreate] = useState(Boolean(openCreate));
   const [form, setForm] = useState({
     name: '',
     clientId: '',
@@ -69,16 +81,52 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
   // Variation form
   const [voTitle, setVoTitle] = useState('');
   const [voType, setVoType] = useState('Addition');
+  const [voDescription, setVoDescription] = useState('');
   const [voCost, setVoCost] = useState('');
   const [voSell, setVoSell] = useState('');
 
   // Room form
   const [roomName, setRoomName] = useState('');
+  const [roomFloor, setRoomFloor] = useState('Ground Floor');
   const [roomArea, setRoomArea] = useState('');
+  const [roomNotes, setRoomNotes] = useState('');
 
   // Document form
   const [docTitle, setDocTitle] = useState('');
   const [docType, setDocType] = useState('Floor Plan');
+  const [docFileName, setDocFileName] = useState('');
+  const [docFileUrl, setDocFileUrl] = useState('');
+  const [docNotes, setDocNotes] = useState('');
+
+  useEffect(() => {
+    if (openCreate) {
+      setShowCreate(true);
+      setError('');
+    }
+  }, [openCreate, createKey]);
+
+  useEffect(() => {
+    const tParam = searchParams.get('tab');
+    if (tParam) setActiveTab(tParam);
+  }, [searchParams]);
+
+  const switchTab = (tab: string) => {
+    setActiveTab(tab);
+    const next = new URLSearchParams(searchParams);
+    next.set('tab', tab);
+    setSearchParams(next, { replace: true });
+  };
+
+  const closeCreateModal = () => {
+    setShowCreate(false);
+    setError('');
+    if (openCreate) {
+      if (onCloseCreate) onCloseCreate();
+      else navigate('/projects', { replace: true });
+    } else if (new URLSearchParams(location.search).has('new')) {
+      navigate(location.pathname, { replace: true });
+    }
+  };
 
   const loadList = async () => {
     setLoading(true);
@@ -113,74 +161,123 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
 
   const handleCreateProject = async (e: React.FormEvent) => {
     e.preventDefault();
-    const created = await apiFetch('/api/projects', {
-      method: 'POST',
-      body: JSON.stringify(form),
-    });
-    setShowCreate(false);
-    setForm({ ...form, name: '', address: '', description: '' });
-    await loadList();
-    onSelectProject(created.id);
+    setError('');
+    setSubmitting(true);
+    try {
+      const created = await apiFetch('/api/projects', {
+        method: 'POST',
+        body: JSON.stringify({
+          ...form,
+          clientId: form.clientId || null,
+        }),
+      });
+      setShowCreate(false);
+      setForm({ ...form, name: '', address: '', expectedCompletionDate: '', description: '' });
+      await loadList();
+      onSelectProject(created.id);
+    } catch (err: any) {
+      setError(err.message || 'Failed to create project');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const handleStatusChange = async (newStatus: string) => {
     if (!selectedProjectId) return;
-    await apiFetch(`/api/projects/${selectedProjectId}`, {
-      method: 'PATCH',
-      body: JSON.stringify({ status: newStatus }),
-    });
-    await loadWorkspace(selectedProjectId);
-    await loadList();
+    setError('');
+    try {
+      await apiFetch(`/api/projects/${selectedProjectId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status: newStatus }),
+      });
+      await loadWorkspace(selectedProjectId);
+      await loadList();
+    } catch (err: any) {
+      setError(err.message || 'Failed to update stage');
+    }
   };
 
   const handleAddVo = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedProjectId) return;
-    await apiFetch(`/api/projects/${selectedProjectId}/variations`, {
-      method: 'POST',
-      body: JSON.stringify({
-        title: voTitle,
-        variationType: voType,
-        additionalCost: voCost,
-        additionalSelling: voSell,
-      }),
-    });
-    setVoTitle('');
-    setVoCost('');
-    setVoSell('');
-    await loadWorkspace(selectedProjectId);
+    setError('');
+    try {
+      await apiFetch(`/api/projects/${selectedProjectId}/variations`, {
+        method: 'POST',
+        body: JSON.stringify({
+          title: voTitle,
+          variationType: voType,
+          description: voDescription,
+          additionalCost: voCost,
+          additionalSelling: voSell,
+        }),
+      });
+      setVoTitle('');
+      setVoDescription('');
+      setVoCost('');
+      setVoSell('');
+      await loadWorkspace(selectedProjectId);
+    } catch (err: any) {
+      setError(err.message || 'Failed to add variation order');
+    }
   };
 
   const handleApproveVo = async (voId: string) => {
-    await apiFetch(`/api/variations/${voId}/approve`, { method: 'PATCH' });
-    if (selectedProjectId) await loadWorkspace(selectedProjectId);
+    setError('');
+    try {
+      await apiFetch(`/api/variations/${voId}/approve`, { method: 'PATCH' });
+      if (selectedProjectId) await loadWorkspace(selectedProjectId);
+    } catch (err: any) {
+      setError(err.message || 'Failed to approve variation');
+    }
   };
 
   const handleAddRoom = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedProjectId) return;
-    await apiFetch(`/api/projects/${selectedProjectId}/rooms`, {
-      method: 'POST',
-      body: JSON.stringify({ name: roomName, areaSft: roomArea }),
-    });
-    setRoomName('');
-    setRoomArea('');
-    await loadWorkspace(selectedProjectId);
+    setError('');
+    try {
+      await apiFetch(`/api/projects/${selectedProjectId}/rooms`, {
+        method: 'POST',
+        body: JSON.stringify({
+          name: roomName,
+          floorLevel: roomFloor || 'Ground Floor',
+          areaSft: roomArea,
+          notes: roomNotes,
+        }),
+      });
+      setRoomName('');
+      setRoomArea('');
+      setRoomNotes('');
+      await loadWorkspace(selectedProjectId);
+    } catch (err: any) {
+      setError(err.message || 'Failed to add room');
+    }
   };
 
   const handleAddDoc = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedProjectId) return;
-    await apiFetch(`/api/projects/${selectedProjectId}/documents`, {
-      method: 'POST',
-      body: JSON.stringify({
-        title: docTitle,
-        docType,
-        fileName: `${docTitle.toLowerCase().replace(/\s+/g, '_')}.pdf`,
-      }),
-    });
-    setDocTitle('');
-    await loadWorkspace(selectedProjectId);
+    setError('');
+    try {
+      await apiFetch(`/api/projects/${selectedProjectId}/documents`, {
+        method: 'POST',
+        body: JSON.stringify({
+          title: docTitle,
+          docType,
+          fileName: docFileName.trim() || `${docTitle.toLowerCase().replace(/\s+/g, '_')}.pdf`,
+          fileUrl: docFileUrl.trim(),
+          notes: docNotes.trim(),
+        }),
+      });
+      setDocTitle('');
+      setDocFileName('');
+      setDocFileUrl('');
+      setDocNotes('');
+      await loadWorkspace(selectedProjectId);
+    } catch (err: any) {
+      setError(err.message || 'Failed to add document');
+    }
   };
 
   // Workspace view for selected project
@@ -205,14 +302,13 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
       <div className="space-y-4">
         <div className="bg-white dark:bg-slate-900 p-5 rounded-xl border border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={() => onSelectProject(null)}
+            <Link
+              to="/projects"
               className="p-2 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800"
               aria-label="Back to projects"
             >
               <ArrowLeft className="w-4 h-4" />
-            </button>
+            </Link>
             <div>
               <div className="flex items-center gap-2 text-xs text-slate-500">
                 <span className="font-mono font-semibold text-[#2563EB]">{p.projectCode}</span>
@@ -225,7 +321,19 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <Link
+              to={`/boqs/new?projectId=${p.id}`}
+              className="px-3 py-1.5 rounded-lg bg-[#2563EB] text-white text-xs font-semibold hover:bg-blue-700"
+            >
+              + New BOQ
+            </Link>
+            <Link
+              to={`/expenses/new?projectId=${p.id}`}
+              className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800"
+            >
+              + Record Expense
+            </Link>
             <label htmlFor="ws-status" className="text-xs font-medium text-slate-500">
               Stage:
             </label>
@@ -244,13 +352,19 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
           </div>
         </div>
 
+        {error && !showCreate && (
+          <div className="p-3 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-800 text-xs text-red-700 dark:text-red-300">
+            {error}
+          </div>
+        )}
+
         {/* 11 Workspace Tabs */}
         <div className="flex items-center gap-1 overflow-x-auto p-1 bg-slate-100 dark:bg-slate-800/80 rounded-xl">
           {TABS.map((tab) => (
             <button
               key={tab}
               type="button"
-              onClick={() => setActiveTab(tab)}
+              onClick={() => switchTab(tab)}
               className={`px-3 py-1.5 text-xs font-semibold rounded-lg whitespace-nowrap transition-colors ${
                 activeTab === tab
                   ? 'bg-white dark:bg-slate-900 text-[#0F172A] dark:text-white shadow-xs'
@@ -270,7 +384,11 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                 <div className="grid grid-cols-2 gap-3 p-4 rounded-lg bg-slate-50 dark:bg-slate-800/50">
                   <div>
                     <div className="text-slate-500">Client</div>
-                    <div className="font-semibold mt-0.5">{p.clientName || 'Direct Client'}</div>
+                    <div className="font-semibold mt-0.5">
+                      <Link to="/clients" className="text-[#2563EB] hover:underline">
+                        {p.clientName || 'Direct Client'}
+                      </Link>
+                    </div>
                   </div>
                   <div>
                     <div className="text-slate-500">Contact</div>
@@ -319,23 +437,36 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
 
           {activeTab === 'Measurements' && (
             <div className="space-y-4">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 <h2 className="font-display text-sm font-bold">Site Zones &amp; Room Areas</h2>
-                <form onSubmit={handleAddRoom} className="flex gap-2">
+                <form onSubmit={handleAddRoom} className="flex flex-wrap gap-2">
                   <input
                     required
                     value={roomName}
                     onChange={(e) => setRoomName(e.target.value)}
-                    placeholder="Room / Zone Name"
+                    placeholder="Room / Zone Name *"
                     className="px-3 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-transparent"
+                  />
+                  <input
+                    value={roomFloor}
+                    onChange={(e) => setRoomFloor(e.target.value)}
+                    placeholder="Floor Level"
+                    className="w-32 px-3 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-transparent"
                   />
                   <input
                     type="number"
                     required
+                    step="0.01"
                     value={roomArea}
                     onChange={(e) => setRoomArea(e.target.value)}
-                    placeholder="Area (SFT)"
+                    placeholder="Area (SFT) *"
                     className="w-28 px-3 py-1.5 text-xs font-mono rounded-lg border border-slate-200 dark:border-slate-700 bg-transparent"
+                  />
+                  <input
+                    value={roomNotes}
+                    onChange={(e) => setRoomNotes(e.target.value)}
+                    placeholder="Notes"
+                    className="w-40 px-3 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-transparent"
                   />
                   <button type="submit" className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-[#2563EB] text-white">
                     Add Room
@@ -349,6 +480,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                     <div className="text-xs text-slate-500 mt-1">
                       {r.floorLevel} · <span className="font-mono">{Number(r.areaSft)} SFT</span>
                     </div>
+                    {r.notes && <div className="text-[11px] text-slate-400 mt-1">{r.notes}</div>}
                   </div>
                 ))}
               </div>
@@ -357,20 +489,27 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
 
           {activeTab === 'BOQ' && (
             <div className="space-y-3">
-              <h2 className="font-display text-sm font-bold">Project BOQ Schedules</h2>
+              <div className="flex items-center justify-between">
+                <h2 className="font-display text-sm font-bold">Project BOQ Schedules</h2>
+                <Link
+                  to={`/boqs/new?projectId=${p.id}`}
+                  className="px-3 py-1.5 rounded-lg bg-[#2563EB] text-white text-xs font-semibold"
+                >
+                  + New BOQ Schedule
+                </Link>
+              </div>
               {(workspace.boqs || []).map((b: any) => (
                 <div key={b.id} className="flex items-center justify-between p-3.5 rounded-lg border border-slate-200 dark:border-slate-800">
                   <div>
                     <div className="font-mono text-xs text-[#2563EB] font-semibold">{b.boqCode}</div>
                     <div className="font-semibold text-sm">{b.title}</div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => onOpenBoq(b.id)}
+                  <Link
+                    to={`/boqs/${b.id}`}
                     className="px-3.5 py-1.5 rounded-lg bg-[#0F172A] dark:bg-[#2563EB] text-white text-xs font-semibold"
                   >
                     Open BOQ Sheet
-                  </button>
+                  </Link>
                 </div>
               ))}
             </div>
@@ -378,13 +517,22 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
 
           {activeTab === 'Quotations' && (
             <div className="space-y-2 text-xs">
+              <div className="flex justify-end pb-1">
+                <Link to={`/quotations/new?projectId=${p.id}`} className="text-[#2563EB] font-semibold hover:underline">
+                  + Generate Client Quotation
+                </Link>
+              </div>
               {(workspace.quotations || []).map((q: any) => (
-                <div key={q.id} className="flex items-center justify-between p-3 border-b border-slate-100 dark:border-slate-800">
+                <Link
+                  key={q.id}
+                  to={`/quotations/${q.id}`}
+                  className="flex items-center justify-between p-3 border-b border-slate-100 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/40 rounded-lg"
+                >
                   <div>
                     <span className="font-mono font-semibold text-[#2563EB]">{q.quotationNumber}</span> · {q.quotationType} ({q.quotationDate})
                   </div>
                   <div className="font-mono font-bold tabular-nums">{formatBDT(q.grandTotal)}</div>
-                </div>
+                </Link>
               ))}
             </div>
           )}
@@ -446,13 +594,13 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
 
           {activeTab === 'Documents' && (
             <div className="space-y-4">
-              <form onSubmit={handleAddDoc} className="flex flex-wrap gap-2">
+              <form onSubmit={handleAddDoc} className="grid sm:grid-cols-6 gap-2">
                 <input
                   required
                   value={docTitle}
                   onChange={(e) => setDocTitle(e.target.value)}
-                  placeholder="Document title (e.g. Kitchen Elevation CAD)"
-                  className="flex-1 px-3 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-transparent"
+                  placeholder="Document title *"
+                  className="sm:col-span-2 px-3 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-transparent"
                 />
                 <select
                   value={docType}
@@ -464,18 +612,44 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                   <option>Site Photograph</option>
                   <option>Signed Contract</option>
                 </select>
+                <input
+                  value={docFileName}
+                  onChange={(e) => setDocFileName(e.target.value)}
+                  placeholder="File name (e.g. plan.pdf)"
+                  className="px-3 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-transparent"
+                />
+                <input
+                  value={docFileUrl}
+                  onChange={(e) => setDocFileUrl(e.target.value)}
+                  placeholder="File URL (https://...)"
+                  className="px-3 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-transparent"
+                />
                 <button type="submit" className="px-3.5 py-1.5 rounded-lg bg-[#2563EB] text-white text-xs font-semibold">
                   Attach Record
                 </button>
+                <input
+                  value={docNotes}
+                  onChange={(e) => setDocNotes(e.target.value)}
+                  placeholder="Revision / file notes (optional)"
+                  className="sm:col-span-6 px-3 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-transparent"
+                />
               </form>
               <div className="grid sm:grid-cols-3 gap-3 text-xs">
                 {(workspace.documents || []).map((d: any) => (
-                  <div key={d.id} className="p-3 rounded-lg border border-slate-200 dark:border-slate-800 flex items-center gap-2.5">
-                    <FileText className="w-4 h-4 text-[#2563EB]" />
-                    <div>
-                      <div className="font-semibold">{d.title}</div>
-                      <div className="text-slate-500">{d.docType} · {d.fileName}</div>
+                  <div key={d.id} className="p-3 rounded-lg border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2.5">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <FileText className="w-4 h-4 text-[#2563EB] shrink-0" />
+                      <div className="min-w-0">
+                        <div className="font-semibold truncate">{d.title}</div>
+                        <div className="text-slate-500 truncate">{d.docType} · {d.fileName}</div>
+                        {d.notes && <div className="text-[11px] text-slate-400 truncate">{d.notes}</div>}
+                      </div>
                     </div>
+                    {d.fileUrl && (
+                      <a href={d.fileUrl} target="_blank" rel="noreferrer" className="text-[#2563EB] shrink-0" aria-label={`Open ${d.title}`}>
+                        <ExternalLink className="w-3.5 h-3.5" />
+                      </a>
+                    )}
                   </div>
                 ))}
               </div>
@@ -484,12 +658,12 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
 
           {activeTab === 'Variations' && (
             <div className="space-y-4">
-              <form onSubmit={handleAddVo} className="grid sm:grid-cols-5 gap-2">
+              <form onSubmit={handleAddVo} className="grid sm:grid-cols-6 gap-2">
                 <input
                   required
                   value={voTitle}
                   onChange={(e) => setVoTitle(e.target.value)}
-                  placeholder="Variation title"
+                  placeholder="Variation title *"
                   className="sm:col-span-2 px-3 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-transparent"
                 />
                 <select
@@ -505,22 +679,26 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                   required
                   value={voCost}
                   onChange={(e) => setVoCost(e.target.value)}
-                  placeholder="Est. Cost (BDT)"
+                  placeholder="Est. Cost (BDT) *"
                   className="px-3 py-1.5 text-xs font-mono rounded-lg border border-slate-200 dark:border-slate-700 bg-transparent"
                 />
-                <div className="flex gap-2">
-                  <input
-                    type="number"
-                    required
-                    value={voSell}
-                    onChange={(e) => setVoSell(e.target.value)}
-                    placeholder="Selling (BDT)"
-                    className="w-full px-3 py-1.5 text-xs font-mono rounded-lg border border-slate-200 dark:border-slate-700 bg-transparent"
-                  />
-                  <button type="submit" className="px-3 py-1.5 rounded-lg bg-[#2563EB] text-white text-xs font-semibold shrink-0">
-                    Add VO
-                  </button>
-                </div>
+                <input
+                  type="number"
+                  required
+                  value={voSell}
+                  onChange={(e) => setVoSell(e.target.value)}
+                  placeholder="Selling (BDT) *"
+                  className="px-3 py-1.5 text-xs font-mono rounded-lg border border-slate-200 dark:border-slate-700 bg-transparent"
+                />
+                <button type="submit" className="px-3 py-1.5 rounded-lg bg-[#2563EB] text-white text-xs font-semibold shrink-0">
+                  Add VO
+                </button>
+                <input
+                  value={voDescription}
+                  onChange={(e) => setVoDescription(e.target.value)}
+                  placeholder="Scope change description / reason"
+                  className="sm:col-span-6 px-3 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-transparent"
+                />
               </form>
 
               <div className="space-y-2 text-xs">
@@ -645,7 +823,11 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                     <span aria-hidden="true">·</span>
                     <span className="font-semibold text-slate-700 dark:text-slate-200">{p.status}</span>
                   </div>
-                  <h2 className="font-display text-base font-bold text-[#0F172A] dark:text-white">{p.name}</h2>
+                  <h2 className="font-display text-base font-bold text-[#0F172A] dark:text-white">
+                  <Link to={`/projects/${p.id}`} className="hover:text-[#2563EB] hover:underline">
+                    {p.name}
+                  </Link>
+                </h2>
                   <p className="text-xs text-slate-500 flex items-center gap-1">
                     <MapPin className="w-3.5 h-3.5 shrink-0" />
                     <span className="truncate">{p.address || 'Dhaka, Bangladesh'}</span>
@@ -663,14 +845,15 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                 </div>
               </div>
               <div className="px-4 py-3 border-t border-slate-100 dark:border-slate-800 flex justify-between items-center">
-                <span className="text-xs text-slate-500 truncate">{p.clientName || 'Client'}</span>
-                <button
-                  type="button"
-                  onClick={() => onSelectProject(p.id)}
+                <Link to="/clients" className="text-xs text-slate-500 truncate hover:text-[#2563EB] hover:underline">
+                  {p.clientName || 'Direct Client'}
+                </Link>
+                <Link
+                  to={`/projects/${p.id}`}
                   className="px-3 py-1.5 rounded-lg bg-[#0F172A] dark:bg-[#2563EB] text-white text-xs font-semibold hover:opacity-90"
                 >
                   Open Workspace
-                </button>
+                </Link>
               </div>
             </div>
           ))}
@@ -681,12 +864,17 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">
           <form
             onSubmit={handleCreateProject}
-            className="w-full max-w-lg rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 space-y-3.5 max-h-[90vh] overflow-y-auto"
+            className="w-full max-w-xl rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 space-y-3.5 max-h-[90vh] overflow-y-auto"
           >
             <h3 className="font-display text-base font-bold">Create New Interior Project</h3>
+            {error && (
+              <div className="p-2.5 rounded-lg bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-xs text-red-700 dark:text-red-300">
+                {error}
+              </div>
+            )}
             <div className="grid sm:grid-cols-2 gap-3 text-xs">
               <div className="sm:col-span-2">
-                <label className="block font-semibold mb-1">Project Name</label>
+                <label className="block font-semibold mb-1">Project Name *</label>
                 <input
                   required
                   value={form.name}
@@ -696,12 +884,18 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                 />
               </div>
               <div>
-                <label className="block font-semibold mb-1">Client</label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="font-semibold">Client</label>
+                  <Link to="/clients?new=1" className="text-[11px] text-[#2563EB] hover:underline">
+                    + Add Client
+                  </Link>
+                </div>
                 <select
                   value={form.clientId}
                   onChange={(e) => setForm({ ...form, clientId: e.target.value })}
                   className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
                 >
+                  <option value="">Direct Client / Assign Later</option>
                   {clients.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.name}
@@ -772,13 +966,41 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                   ))}
                 </select>
               </div>
+              <div>
+                <label className="block font-semibold mb-1">Start Date</label>
+                <input
+                  type="date"
+                  value={form.startDate}
+                  onChange={(e) => setForm({ ...form, startDate: e.target.value })}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-transparent"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Expected Completion Date</label>
+                <input
+                  type="date"
+                  value={form.expectedCompletionDate}
+                  onChange={(e) => setForm({ ...form, expectedCompletionDate: e.target.value })}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-transparent"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block font-semibold mb-1">Scope / Project Description</label>
+                <textarea
+                  rows={2}
+                  value={form.description}
+                  onChange={(e) => setForm({ ...form, description: e.target.value })}
+                  placeholder="Architectural interior brief, handover deliverables, and site notes..."
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-transparent"
+                />
+              </div>
             </div>
             <div className="flex justify-end gap-2 pt-3">
-              <button type="button" onClick={() => setShowCreate(false)} className="px-4 py-2 text-xs rounded-lg border border-slate-200 dark:border-slate-700">
+              <button type="button" onClick={closeCreateModal} className="px-4 py-2 text-xs rounded-lg border border-slate-200 dark:border-slate-700">
                 Cancel
               </button>
-              <button type="submit" className="px-4 py-2 text-xs font-semibold rounded-lg bg-[#2563EB] text-white">
-                Create Project
+              <button type="submit" disabled={submitting} className="px-4 py-2 text-xs font-semibold rounded-lg bg-[#2563EB] text-white disabled:opacity-50">
+                {submitting ? 'Creating...' : 'Create Project'}
               </button>
             </div>
           </form>

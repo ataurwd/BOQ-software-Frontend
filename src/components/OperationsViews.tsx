@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   Clock,
   Bell,
@@ -13,16 +14,17 @@ import {
   ArrowRight,
   Calculator,
   Check,
+  Trash2,
+  ExternalLink,
 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
+import { buildRoute } from '../routes';
 import { formatBDT } from '../utils/accounting';
 
 /* -------------------------------------------------------------------------- */
 /* 1. RECENTS (QUICK RESUME)                                                  */
 /* -------------------------------------------------------------------------- */
-export const RecentsView: React.FC<{ onNavigate: (page: string, params?: any) => void }> = ({
-  onNavigate,
-}) => {
+export const RecentsView: React.FC<{ onNavigate?: (page: string, params?: any) => void }> = () => {
   const [items, setItems] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -34,15 +36,19 @@ export const RecentsView: React.FC<{ onNavigate: (page: string, params?: any) =>
       .finally(() => setLoading(false));
   }, []);
 
-  const jumpTo = (it: any) => {
-    const route = String(it.route || 'dashboard');
-    if (it.entityType === 'BOQ') {
-      onNavigate('create_boq', { boqId: it.entityId });
-    } else if (it.entityType === 'Project') {
-      onNavigate('projects', { projectId: it.entityId });
-    } else {
-      onNavigate(route);
+  const resolveRecentRoute = (it: any) => {
+    const kind = String(it.entityType || '').toLowerCase();
+    const rawRoute = String(it.route || 'dashboard');
+    if (kind === 'boq') {
+      return buildRoute('create_boq', { boqId: it.entityId });
     }
+    if (kind === 'project') {
+      return buildRoute('project_workspace', { projectId: it.entityId });
+    }
+    if (kind === 'quotation') {
+      return buildRoute('quotations', { quotationId: it.entityId });
+    }
+    return buildRoute(rawRoute);
   };
 
   return (
@@ -71,13 +77,9 @@ export const RecentsView: React.FC<{ onNavigate: (page: string, params?: any) =>
         ) : items.length === 0 ? (
           <div className="p-8 text-center text-xs text-slate-500 space-y-2">
             <div>No recent BOQs or projects recorded yet.</div>
-            <button
-              type="button"
-              onClick={() => onNavigate('all_boqs')}
-              className="text-[#2563EB] font-semibold hover:underline"
-            >
+            <Link to="/boqs" className="inline-block text-[#2563EB] font-semibold hover:underline">
               Open a BOQ Schedule to start tracking
-            </button>
+            </Link>
           </div>
         ) : (
           items.map((it) => (
@@ -86,12 +88,15 @@ export const RecentsView: React.FC<{ onNavigate: (page: string, params?: any) =>
               className="p-4 flex items-center justify-between gap-4 hover:bg-slate-50/70 dark:hover:bg-slate-800/40"
             >
               <div className="min-w-0">
-                <div className="text-[11px] font-mono font-semibold text-[#2563EB]">
+                <div className="text-[11px] font-mono font-semibold text-[#2563EB] uppercase">
                   {it.entityType}
                 </div>
-                <div className="font-semibold text-sm text-[#0F172A] dark:text-white truncate">
+                <Link
+                  to={resolveRecentRoute(it)}
+                  className="font-semibold text-sm text-[#0F172A] dark:text-white truncate hover:text-[#2563EB] hover:underline block"
+                >
                   {it.title}
-                </div>
+                </Link>
                 {it.subtitle && (
                   <div className="text-xs text-slate-500 mt-0.5 truncate">{it.subtitle}</div>
                 )}
@@ -100,14 +105,13 @@ export const RecentsView: React.FC<{ onNavigate: (page: string, params?: any) =>
                 <span className="text-[11px] text-slate-400 tabular-nums hidden sm:inline">
                   {new Date(it.accessedAt).toLocaleString('en-GB')}
                 </span>
-                <button
-                  type="button"
-                  onClick={() => jumpTo(it)}
+                <Link
+                  to={resolveRecentRoute(it)}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0F172A] dark:bg-[#2563EB] text-white text-xs font-semibold hover:opacity-90"
                 >
                   <span>Resume</span>
                   <ArrowRight className="w-3.5 h-3.5" />
-                </button>
+                </Link>
               </div>
             </div>
           ))
@@ -120,7 +124,7 @@ export const RecentsView: React.FC<{ onNavigate: (page: string, params?: any) =>
 /* -------------------------------------------------------------------------- */
 /* 2. NOTIFICATIONS & ALERTS CENTER                                           */
 /* -------------------------------------------------------------------------- */
-export const NotificationsView: React.FC = () => {
+export const NotificationsView: React.FC<{ onNavigate?: (page: string, params?: any) => void }> = () => {
   const [notifs, setNotifs] = useState<any[]>([]);
   const [filter, setFilter] = useState<'all' | 'unread'>('all');
   const [loading, setLoading] = useState(true);
@@ -208,8 +212,20 @@ export const NotificationsView: React.FC = () => {
                     </span>
                   </div>
                   <div className="text-slate-600 dark:text-slate-300 mt-0.5">{n.message}</div>
-                  <div className="text-[11px] text-slate-400 mt-1 tabular-nums">
-                    {new Date(n.createdAt).toLocaleString('en-GB')}
+                  <div className="text-[11px] text-slate-400 mt-1 tabular-nums flex items-center gap-3">
+                    <span>{new Date(n.createdAt).toLocaleString('en-GB')}</span>
+                    {n.linkUrl && (
+                      <Link
+                        to={buildRoute(n.linkUrl)}
+                        onClick={() => {
+                          if (!n.isRead) markRead(n.id);
+                        }}
+                        className="text-[#2563EB] font-semibold hover:underline inline-flex items-center gap-1"
+                      >
+                        <span>Open Related Page</span>
+                        <ArrowRight className="w-3 h-3" />
+                      </Link>
+                    )}
                   </div>
                 </div>
               </div>
@@ -234,7 +250,7 @@ export const NotificationsView: React.FC = () => {
 /* -------------------------------------------------------------------------- */
 /* 3. SITE MEASUREMENTS & BD FEET-INCH VERIFIER                               */
 /* -------------------------------------------------------------------------- */
-export const SiteMeasurementsView: React.FC = () => {
+export const SiteMeasurementsView: React.FC<{ openCreate?: boolean; createKey?: string }> = () => {
   const [projects, setProjects] = useState<any[]>([]);
   const [rooms, setRooms] = useState<any[]>([]);
   const [selectedProjectId, setSelectedProjectId] = useState('all');
@@ -590,7 +606,9 @@ export const SiteMeasurementsView: React.FC = () => {
                   return (
                     <tr key={r.id}>
                       <td className="py-2.5 px-4 font-mono text-[#2563EB]">
-                        {p?.projectCode || 'PRJ'}
+                        <Link to={`/projects/${r.projectId}`} className="hover:underline">
+                          {p?.projectCode || 'PRJ'}
+                        </Link>
                       </td>
                       <td className="py-2.5 px-4 font-semibold">{r.name}</td>
                       <td className="py-2.5 px-4 text-slate-500">{r.floorLevel || '—'}</td>
@@ -613,26 +631,40 @@ export const SiteMeasurementsView: React.FC = () => {
 /* -------------------------------------------------------------------------- */
 /* 4. BOQ TEMPLATES LIBRARY & APPLY-TO-BOQ                                    */
 /* -------------------------------------------------------------------------- */
-export const BoqTemplatesView: React.FC<{ onNavigate?: (page: string, params?: any) => void }> = ({
-  onNavigate,
-}) => {
+export const BoqTemplatesView: React.FC<{
+  onNavigate?: (page: string, params?: any) => void;
+  openCreate?: boolean;
+  createKey?: string;
+}> = ({ openCreate, createKey }) => {
   const [templates, setTemplates] = useState<any[]>([]);
   const [boqs, setBoqs] = useState<any[]>([]);
   const [targetBoqId, setTargetBoqId] = useState('');
-  const [showAdd, setShowAdd] = useState(false);
+  const [showAdd, setShowAdd] = useState(Boolean(openCreate));
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
+
+  useEffect(() => {
+    if (openCreate) setShowAdd(true);
+  }, [openCreate, createKey]);
 
   const [form, setForm] = useState({
     name: '',
     projectType: 'Apartment',
     description: '',
-    workCategory: 'Kitchen upper cabinet',
-    location: 'Main Kitchen',
-    itemDescription: '18mm BWP Marine Plywood Cabinet w/ Laminate',
-    materialRate: '850',
-    labourRate: '300',
-    sellingRate: '1500',
+    items: [
+      {
+        itemCode: 'TPL-01',
+        workCategory: 'Kitchen upper cabinet',
+        location: 'Main Kitchen',
+        description: '18mm BWP Marine Plywood Cabinet w/ Laminate',
+        calcMethod: 'face_area',
+        unit: 'SFT',
+        wastagePct: '5',
+        materialRate: '850',
+        labourRate: '300',
+        sellingRate: '1500',
+      },
+    ],
   });
 
   const loadData = async () => {
@@ -659,24 +691,22 @@ export const BoqTemplatesView: React.FC<{ onNavigate?: (page: string, params?: a
           name: form.name,
           projectType: form.projectType,
           description: form.description,
-          items: [
-            {
-              itemCode: 'TPL-01',
-              workCategory: form.workCategory,
-              location: form.location,
-              description: form.itemDescription,
-              calcMethod: 'face_area',
-              unit: 'SFT',
-              wastagePct: 5,
-              materialRate: Number(form.materialRate) || 0,
-              labourRate: Number(form.labourRate) || 0,
-              sellingRate: Number(form.sellingRate) || 0,
-            },
-          ],
+          items: form.items.map((it, idx) => ({
+            itemCode: it.itemCode || `TPL-${String(idx + 1).padStart(2, '0')}`,
+            workCategory: it.workCategory,
+            location: it.location || 'General',
+            description: it.description,
+            calcMethod: it.calcMethod || 'face_area',
+            unit: it.unit || 'SFT',
+            wastagePct: Number(it.wastagePct) || 5,
+            materialRate: Number(it.materialRate) || 0,
+            labourRate: Number(it.labourRate) || 0,
+            sellingRate: Number(it.sellingRate) || 0,
+          })),
         }),
       });
       setShowAdd(false);
-      setForm({ ...form, name: '', description: '' });
+      setForm((f) => ({ ...f, name: '', description: '' }));
       setMsg('Reusable BOQ template created.');
       await loadData();
     } catch (e: any) {
@@ -737,14 +767,10 @@ export const BoqTemplatesView: React.FC<{ onNavigate?: (page: string, params?: a
       {msg && (
         <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 text-xs text-emerald-700 dark:text-emerald-300 flex items-center justify-between">
           <span>{msg}</span>
-          {onNavigate && targetBoqId && (
-            <button
-              type="button"
-              onClick={() => onNavigate('create_boq', { boqId: targetBoqId })}
-              className="font-semibold underline"
-            >
+          {targetBoqId && (
+            <Link to={`/boqs/${targetBoqId}`} className="font-semibold underline">
               Open BOQ Sheet
-            </button>
+            </Link>
           )}
         </div>
       )}
@@ -757,57 +783,184 @@ export const BoqTemplatesView: React.FC<{ onNavigate?: (page: string, params?: a
       {showAdd && (
         <form
           onSubmit={handleCreate}
-          className="bg-white dark:bg-slate-900 p-5 rounded-xl border border-slate-200 dark:border-slate-800 grid grid-cols-1 md:grid-cols-3 gap-3 text-xs"
+          className="bg-white dark:bg-slate-900 p-5 rounded-xl border border-slate-200 dark:border-slate-800 space-y-3 text-xs"
         >
-          <input
-            required
-            value={form.name}
-            onChange={(e) => setForm({ ...form, name: e.target.value })}
-            placeholder="Template Name (e.g. Dhaka Duplex Joinery Pack) *"
-            className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-transparent"
-          />
-          <select
-            value={form.projectType}
-            onChange={(e) => setForm({ ...form, projectType: e.target.value })}
-            className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
-          >
-            <option>Apartment</option>
-            <option>Corporate office</option>
-            <option>Retail showroom</option>
-            <option>Restaurant</option>
-          </select>
-          <input
-            value={form.description}
-            onChange={(e) => setForm({ ...form, description: e.target.value })}
-            placeholder="Scope summary"
-            className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-transparent"
-          />
-          <input
-            value={form.workCategory}
-            onChange={(e) => setForm({ ...form, workCategory: e.target.value })}
-            placeholder="Sample Work Category"
-            className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-transparent"
-          />
-          <input
-            value={form.itemDescription}
-            onChange={(e) => setForm({ ...form, itemDescription: e.target.value })}
-            placeholder="Line Item Specification"
-            className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-transparent"
-          />
-          <div className="flex gap-2">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <input
-              type="number"
-              value={form.sellingRate}
-              onChange={(e) => setForm({ ...form, sellingRate: e.target.value })}
-              placeholder="Sell Rate"
-              className="w-28 px-3 py-2 font-mono rounded-lg border border-slate-200 dark:border-slate-700 bg-transparent"
+              required
+              value={form.name}
+              onChange={(e) => setForm({ ...form, name: e.target.value })}
+              placeholder="Template Name (e.g. Dhaka Duplex Joinery Pack) *"
+              className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-transparent"
             />
-            <button
-              type="submit"
-              className="flex-1 px-4 py-2 rounded-lg bg-[#10B981] text-white font-semibold"
+            <select
+              value={form.projectType}
+              onChange={(e) => setForm({ ...form, projectType: e.target.value })}
+              className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
             >
-              Save Template
+              <option>Apartment</option>
+              <option>Duplex</option>
+              <option>Corporate office</option>
+              <option>Retail showroom</option>
+              <option>Restaurant</option>
+            </select>
+            <input
+              value={form.description}
+              onChange={(e) => setForm({ ...form, description: e.target.value })}
+              placeholder="Scope summary"
+              className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-transparent"
+            />
+          </div>
+
+          <div className="space-y-2">
+            {form.items.map((it, idx) => (
+              <div key={idx} className="grid grid-cols-2 md:grid-cols-12 gap-2 items-center">
+                <input
+                  value={it.itemCode}
+                  onChange={(e) => {
+                    const next = [...form.items];
+                    next[idx].itemCode = e.target.value;
+                    setForm({ ...form, items: next });
+                  }}
+                  placeholder="Code"
+                  className="md:col-span-1 px-2.5 py-2 font-mono rounded-lg border border-slate-200 dark:border-slate-700 bg-transparent"
+                />
+                <input
+                  required
+                  value={it.workCategory}
+                  onChange={(e) => {
+                    const next = [...form.items];
+                    next[idx].workCategory = e.target.value;
+                    setForm({ ...form, items: next });
+                  }}
+                  placeholder="Work Category *"
+                  className="md:col-span-2 px-2.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-transparent"
+                />
+                <input
+                  value={it.location}
+                  onChange={(e) => {
+                    const next = [...form.items];
+                    next[idx].location = e.target.value;
+                    setForm({ ...form, items: next });
+                  }}
+                  placeholder="Location / Room"
+                  className="md:col-span-2 px-2.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-transparent"
+                />
+                <input
+                  required
+                  value={it.description}
+                  onChange={(e) => {
+                    const next = [...form.items];
+                    next[idx].description = e.target.value;
+                    setForm({ ...form, items: next });
+                  }}
+                  placeholder="Specification *"
+                  className="col-span-2 md:col-span-3 px-2.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-transparent"
+                />
+                <select
+                  value={it.unit}
+                  onChange={(e) => {
+                    const next = [...form.items];
+                    next[idx].unit = e.target.value;
+                    setForm({ ...form, items: next });
+                  }}
+                  className="md:col-span-1 px-2 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+                >
+                  <option>SFT</option>
+                  <option>RFT</option>
+                  <option>CFT</option>
+                  <option>Pcs</option>
+                  <option>LS</option>
+                </select>
+                <input
+                  type="number"
+                  value={it.materialRate}
+                  onChange={(e) => {
+                    const next = [...form.items];
+                    next[idx].materialRate = e.target.value;
+                    setForm({ ...form, items: next });
+                  }}
+                  placeholder="Mat"
+                  className="md:col-span-1 px-2 py-2 font-mono rounded-lg border border-slate-200 dark:border-slate-700 bg-transparent"
+                />
+                <input
+                  type="number"
+                  value={it.labourRate}
+                  onChange={(e) => {
+                    const next = [...form.items];
+                    next[idx].labourRate = e.target.value;
+                    setForm({ ...form, items: next });
+                  }}
+                  placeholder="Lab"
+                  className="md:col-span-1 px-2 py-2 font-mono rounded-lg border border-slate-200 dark:border-slate-700 bg-transparent"
+                />
+                <div className="md:col-span-1 flex items-center gap-1">
+                  <input
+                    type="number"
+                    value={it.sellingRate}
+                    onChange={(e) => {
+                      const next = [...form.items];
+                      next[idx].sellingRate = e.target.value;
+                      setForm({ ...form, items: next });
+                    }}
+                    placeholder="Sell"
+                    className="w-full px-2 py-2 font-mono rounded-lg border border-slate-200 dark:border-slate-700 bg-transparent"
+                  />
+                  {form.items.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setForm({ ...form, items: form.items.filter((_, i) => i !== idx) })
+                      }
+                      className="text-red-500 p-1"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="flex items-center justify-between pt-1">
+            <button
+              type="button"
+              onClick={() =>
+                setForm({
+                  ...form,
+                  items: [
+                    ...form.items,
+                    {
+                      itemCode: `TPL-${String(form.items.length + 1).padStart(2, '0')}`,
+                      workCategory: 'Wall paneling',
+                      location: 'Living Room',
+                      description: '',
+                      calcMethod: 'face_area',
+                      unit: 'SFT',
+                      wastagePct: '5',
+                      materialRate: '800',
+                      labourRate: '250',
+                      sellingRate: '1400',
+                    },
+                  ],
+                })
+              }
+              className="text-[#2563EB] font-semibold hover:underline"
+            >
+              + Add Template Item
             </button>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setShowAdd(false)}
+                className="px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700"
+              >
+                Cancel
+              </button>
+              <button type="submit" className="px-4 py-2 rounded-lg bg-[#10B981] text-white font-semibold">
+                Save Template
+              </button>
+            </div>
           </div>
         </form>
       )}
@@ -861,11 +1014,15 @@ export const BoqTemplatesView: React.FC<{ onNavigate?: (page: string, params?: a
 /* -------------------------------------------------------------------------- */
 /* 5. VARIATION ORDERS (CHANGE MANAGEMENT)                                    */
 /* -------------------------------------------------------------------------- */
-export const VariationsView: React.FC = () => {
+export const VariationsView: React.FC<{ openCreate?: boolean; createKey?: string }> = ({ openCreate, createKey }) => {
   const [variations, setVariations] = useState<any[]>([]);
   const [projects, setProjects] = useState<any[]>([]);
-  const [showAdd, setShowAdd] = useState(false);
+  const [showAdd, setShowAdd] = useState(Boolean(openCreate));
   const [err, setErr] = useState('');
+
+  useEffect(() => {
+    if (openCreate) setShowAdd(true);
+  }, [openCreate, createKey]);
 
   const [form, setForm] = useState({
     projectId: '',
@@ -901,6 +1058,7 @@ export const VariationsView: React.FC = () => {
           variationType: form.variationType,
           additionalCost: Number(form.additionalCost) || 0,
           additionalSelling: Number(form.additionalSelling) || 0,
+          description: form.reason,
           reason: form.reason,
         }),
       });
@@ -1034,10 +1192,18 @@ export const VariationsView: React.FC = () => {
                     {v.voNumber}
                   </span>
                 </td>
-                <td className="py-3 px-4 font-medium">{v.projectName}</td>
+                <td className="py-3 px-4 font-medium">
+                  {v.projectId ? (
+                    <Link to={`/projects/${v.projectId}`} className="hover:text-[#2563EB] hover:underline">
+                      {v.projectName}
+                    </Link>
+                  ) : (
+                    v.projectName
+                  )}
+                </td>
                 <td className="py-3 px-4">
                   <div className="font-semibold">{v.title}</div>
-                  <div className="text-[11px] text-slate-400">{v.reason || '—'}</div>
+                  <div className="text-[11px] text-slate-400">{v.reason || v.description || '—'}</div>
                 </td>
                 <td className="py-3 px-4">{v.variationType}</td>
                 <td className="py-3 px-4 text-right font-mono tabular-nums">
@@ -1058,7 +1224,7 @@ export const VariationsView: React.FC = () => {
                   {v.status}
                 </td>
                 <td className="py-3 px-4 text-right space-x-2 whitespace-nowrap">
-                  {v.status === 'Pending' && (
+                  {(v.status === 'Pending' || v.status === 'Pending Approval') && (
                     <>
                       <button
                         type="button"
@@ -1091,11 +1257,16 @@ export const VariationsView: React.FC = () => {
 /* -------------------------------------------------------------------------- */
 /* 6. PURCHASE ORDERS (PROCUREMENT)                                           */
 /* -------------------------------------------------------------------------- */
-export const PurchaseOrdersView: React.FC = () => {
+export const PurchaseOrdersView: React.FC<{ openCreate?: boolean; createKey?: string }> = ({ openCreate, createKey }) => {
   const [pos, setPos] = useState<any[]>([]);
   const [projects, setProjects] = useState<any[]>([]);
   const [suppliers, setSuppliers] = useState<any[]>([]);
-  const [showAdd, setShowAdd] = useState(false);
+  const [showAdd, setShowAdd] = useState(Boolean(openCreate));
+  const [poErr, setPoErr] = useState('');
+
+  useEffect(() => {
+    if (openCreate) setShowAdd(true);
+  }, [openCreate, createKey]);
 
   const [form, setForm] = useState({
     projectId: '',
@@ -1124,22 +1295,27 @@ export const PurchaseOrdersView: React.FC = () => {
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    await apiFetch('/api/purchase-orders', {
-      method: 'POST',
-      body: JSON.stringify({
-        projectId: form.projectId,
-        supplierId: form.supplierId || null,
-        expectedDate: form.expectedDate,
-        notes: form.notes,
-        items: form.items.map((it) => ({
-          ...it,
-          quantity: Number(it.quantity) || 1,
-          unitRate: Number(it.unitRate) || 0,
-        })),
-      }),
-    });
-    setShowAdd(false);
-    await loadData();
+    setPoErr('');
+    try {
+      await apiFetch('/api/purchase-orders', {
+        method: 'POST',
+        body: JSON.stringify({
+          projectId: form.projectId,
+          supplierId: form.supplierId || null,
+          expectedDate: form.expectedDate,
+          notes: form.notes,
+          items: form.items.map((it) => ({
+            ...it,
+            quantity: Number(it.quantity) || 1,
+            unitRate: Number(it.unitRate) || 0,
+          })),
+        }),
+      });
+      setShowAdd(false);
+      await loadData();
+    } catch (err: any) {
+      setPoErr(err.message || 'Failed to issue purchase order');
+    }
   };
 
   return (
@@ -1162,6 +1338,12 @@ export const PurchaseOrdersView: React.FC = () => {
           <span>Issue Purchase Order</span>
         </button>
       </div>
+
+      {poErr && (
+        <div className="p-3 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-800 text-xs text-red-700 dark:text-red-300">
+          {poErr}
+        </div>
+      )}
 
       {showAdd && (
         <form
@@ -1251,8 +1433,18 @@ export const PurchaseOrdersView: React.FC = () => {
                     setForm({ ...form, items: next });
                   }}
                   placeholder="Rate"
-                  className="col-span-2 px-3 py-2 font-mono rounded-lg border border-slate-200 dark:border-slate-700 bg-transparent"
+                  className={`${form.items.length > 1 ? 'col-span-1' : 'col-span-2'} px-3 py-2 font-mono rounded-lg border border-slate-200 dark:border-slate-700 bg-transparent`}
                 />
+                {form.items.length > 1 && (
+                  <button
+                    type="button"
+                    aria-label="Remove PO line"
+                    onClick={() => setForm({ ...form, items: form.items.filter((_, i) => i !== idx) })}
+                    className="col-span-1 flex justify-center p-2 text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-lg"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                )}
               </div>
             ))}
           </div>
@@ -1270,12 +1462,21 @@ export const PurchaseOrdersView: React.FC = () => {
             >
               + Add Material Line
             </button>
-            <button
-              type="submit"
-              className="px-4 py-2 rounded-lg bg-[#10B981] text-white font-semibold"
-            >
-              Issue PO
-            </button>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setShowAdd(false)}
+                className="px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-lg bg-[#10B981] text-white font-semibold"
+              >
+                Issue PO
+              </button>
+            </div>
           </div>
         </form>
       )}
@@ -1302,9 +1503,23 @@ export const PurchaseOrdersView: React.FC = () => {
                     {po.poNumber}
                   </span>
                 </td>
-                <td className="py-3 px-4 font-medium">{po.projectName}</td>
+                <td className="py-3 px-4 font-medium">
+                  {po.projectId ? (
+                    <Link to={`/projects/${po.projectId}`} className="hover:text-[#2563EB] hover:underline">
+                      {po.projectName}
+                    </Link>
+                  ) : (
+                    po.projectName
+                  )}
+                </td>
                 <td className="py-3 px-4 text-slate-600 dark:text-slate-300">
-                  {po.supplierName || 'Direct Vendor'}
+                  {po.supplierId ? (
+                    <Link to="/suppliers" className="hover:text-[#2563EB] hover:underline">
+                      {po.supplierName || 'Direct Vendor'}
+                    </Link>
+                  ) : (
+                    po.supplierName || 'Direct Vendor'
+                  )}
                 </td>
                 <td className="py-3 px-4 tabular-nums">{po.poDate}</td>
                 <td className="py-3 px-4 tabular-nums">{po.expectedDate || '—'}</td>
@@ -1324,10 +1539,15 @@ export const PurchaseOrdersView: React.FC = () => {
 /* -------------------------------------------------------------------------- */
 /* 7. PROJECT DOCUMENTS REGISTRY                                              */
 /* -------------------------------------------------------------------------- */
-export const DocumentsView: React.FC = () => {
+export const DocumentsView: React.FC<{ openCreate?: boolean; createKey?: string }> = ({ openCreate, createKey }) => {
   const [docs, setDocs] = useState<any[]>([]);
   const [projects, setProjects] = useState<any[]>([]);
-  const [showAdd, setShowAdd] = useState(false);
+  const [showAdd, setShowAdd] = useState(Boolean(openCreate));
+  const [docErr, setDocErr] = useState('');
+
+  useEffect(() => {
+    if (openCreate) setShowAdd(true);
+  }, [openCreate, createKey]);
 
   const [form, setForm] = useState({
     projectId: '',
@@ -1354,13 +1574,18 @@ export const DocumentsView: React.FC = () => {
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    await apiFetch('/api/documents', {
-      method: 'POST',
-      body: JSON.stringify(form),
-    });
-    setShowAdd(false);
-    setForm((f) => ({ ...f, title: '', fileName: '', fileUrl: '', notes: '' }));
-    await loadData();
+    setDocErr('');
+    try {
+      await apiFetch('/api/documents', {
+        method: 'POST',
+        body: JSON.stringify(form),
+      });
+      setShowAdd(false);
+      setForm((f) => ({ ...f, title: '', fileName: '', fileUrl: '', notes: '' }));
+      await loadData();
+    } catch (err: any) {
+      setDocErr(err.message || 'Failed to save document');
+    }
   };
 
   return (
@@ -1383,6 +1608,12 @@ export const DocumentsView: React.FC = () => {
           <span>Register Document</span>
         </button>
       </div>
+
+      {docErr && (
+        <div className="p-3 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-800 text-xs text-red-700 dark:text-red-300">
+          {docErr}
+        </div>
+      )}
 
       {showAdd && (
         <form
@@ -1426,12 +1657,25 @@ export const DocumentsView: React.FC = () => {
             className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-transparent"
           />
           <input
+            value={form.fileUrl}
+            onChange={(e) => setForm({ ...form, fileUrl: e.target.value })}
+            placeholder="File URL / Cloud Drive link (optional)"
+            className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-transparent"
+          />
+          <input
             value={form.notes}
             onChange={(e) => setForm({ ...form, notes: e.target.value })}
             placeholder="Revision / handover notes"
             className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-transparent"
           />
-          <div className="flex justify-end">
+          <div className="md:col-span-3 flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setShowAdd(false)}
+              className="px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700"
+            >
+              Cancel
+            </button>
             <button type="submit" className="px-4 py-2 rounded-lg bg-[#10B981] text-white font-semibold">
               Save Document
             </button>
@@ -1454,13 +1698,22 @@ export const DocumentsView: React.FC = () => {
             {docs.map((d) => (
               <tr key={d.id}>
                 <td className="py-3 px-4 font-mono text-[#2563EB]">
-                  {d.projectCode} · <span className="font-sans text-slate-700 dark:text-slate-200">{d.projectName}</span>
+                  <Link to={`/projects/${d.projectId}`} className="hover:underline">
+                    {d.projectCode} · <span className="font-sans text-slate-700 dark:text-slate-200">{d.projectName}</span>
+                  </Link>
                 </td>
                 <td className="py-3 px-4 font-semibold">{d.docType}</td>
                 <td className="py-3 px-4">
                   <div className="font-semibold flex items-center gap-1.5">
                     <FolderOpen className="w-3.5 h-3.5 text-[#2563EB]" />
-                    <span>{d.title}</span>
+                    {d.fileUrl ? (
+                      <a href={d.fileUrl} target="_blank" rel="noreferrer" className="text-[#2563EB] hover:underline inline-flex items-center gap-1">
+                        <span>{d.title}</span>
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
+                    ) : (
+                      <span>{d.title}</span>
+                    )}
                   </div>
                   <div className="text-[11px] font-mono text-slate-400">{d.fileName}</div>
                 </td>

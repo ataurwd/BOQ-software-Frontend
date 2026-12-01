@@ -14,6 +14,7 @@ export interface CalculatorTransferPayload {
   widthHeightInput: string;
   depthInput: string;
   quantity: number;
+  deductionQty: number;
   calcMethod: CalcMethod;
   measurementMode: MeasurementMode;
   wastagePct: number;
@@ -464,6 +465,7 @@ export const QuickCalculatorModal: React.FC<QuickCalculatorModalProps> = ({
                           widthHeightInput,
                           depthInput,
                           quantity: Number(quantity) || 1,
+                          deductionQty: Number(deductionQty) || 0,
                           calcMethod,
                           measurementMode: mode,
                           wastagePct: Number(wastagePct) || 0,

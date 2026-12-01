@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Plus, Shield, Save, Ruler, Keyboard, CheckCircle2 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { SYSTEM_ROLES } from '../utils/rbac';
@@ -30,20 +31,18 @@ export const HistoryView: React.FC<{ mode: 'recent' | 'history' | 'audit' }> = (
           </p>
         </div>
         <div className="flex rounded-lg border border-slate-200 dark:border-slate-700 overflow-hidden text-xs">
-          <button
-            type="button"
-            onClick={() => setTab('activities')}
+          <Link
+            to="/activities"
             className={`px-3 py-1.5 font-medium ${tab === 'activities' ? 'bg-[#0F172A] text-white' : ''}`}
           >
             Activity Feed
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab('audits')}
+          </Link>
+          <Link
+            to="/audit-logs"
             className={`px-3 py-1.5 font-medium ${tab === 'audits' ? 'bg-[#0F172A] text-white' : ''}`}
           >
             Security Audit Log
-          </button>
+          </Link>
         </div>
       </div>
 
@@ -53,7 +52,17 @@ export const HistoryView: React.FC<{ mode: 'recent' | 'history' | 'audit' }> = (
             <div key={a.id} className="p-4 flex items-start justify-between gap-4 text-xs">
               <div>
                 <div className="font-semibold text-[#0F172A] dark:text-white">{a.title}</div>
-                <div className="text-slate-500 mt-0.5">{a.details}</div>
+                <div className="text-slate-500 mt-0.5">
+                  {a.details}
+                  {a.projectId && (
+                    <>
+                      {' · '}
+                      <Link to={`/projects/${a.projectId}`} className="text-[#2563EB] hover:underline font-medium">
+                        View Project
+                      </Link>
+                    </>
+                  )}
+                </div>
               </div>
               <div className="text-right shrink-0 text-slate-400">
                 <div className="font-medium text-slate-600 dark:text-slate-300">{a.userName}</div>
@@ -286,23 +295,35 @@ export const SettingsView: React.FC<{ onUpdated?: () => void }> = ({ onUpdated }
   const [company, setCompany] = useState<any>({});
   const [settings, setSettings] = useState<any>({});
   const [saved, setSaved] = useState(false);
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    apiFetch('/api/settings').then((res) => {
-      setCompany(res.company || {});
-      setSettings(res.settings || {});
-    });
+    apiFetch('/api/settings')
+      .then((res) => {
+        setCompany(res.company || {});
+        setSettings(res.settings || {});
+      })
+      .catch((err: any) => setError(err.message || 'Failed to load company settings'));
   }, []);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaved(false);
-    await apiFetch('/api/settings', {
-      method: 'PUT',
-      body: JSON.stringify({ company, settings }),
-    });
-    setSaved(true);
-    onUpdated?.();
+    setError('');
+    setSaving(true);
+    try {
+      await apiFetch('/api/settings', {
+        method: 'PUT',
+        body: JSON.stringify({ company, settings }),
+      });
+      setSaved(true);
+      onUpdated?.();
+    } catch (err: any) {
+      setError(err.message || 'Failed to save company settings');
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -313,17 +334,24 @@ export const SettingsView: React.FC<{ onUpdated?: () => void }> = ({ onUpdated }
             Company Branding, Tax &amp; Estimation Settings
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            Configures Bangladesh BIN/TIN, default VAT, measurement shorthand mode, and quotation prefixes.
+            Configures Bangladesh BIN/TIN, default VAT, measurement shorthand mode, prefixes, and quotation clauses.
           </p>
         </div>
         <button
           type="submit"
-          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#10B981] hover:bg-emerald-600 text-white text-xs font-semibold"
+          disabled={saving}
+          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#10B981] hover:bg-emerald-600 text-white text-xs font-semibold disabled:opacity-50"
         >
           <Save className="w-4 h-4" />
-          <span>Save Settings</span>
+          <span>{saving ? 'Saving...' : 'Save Settings'}</span>
         </button>
       </div>
+
+      {error && (
+        <div className="p-3 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-800 text-xs text-red-700 dark:text-red-300">
+          {error}
+        </div>
+      )}
 
       {saved && (
         <div className="flex items-center gap-2 p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-700">
@@ -336,8 +364,9 @@ export const SettingsView: React.FC<{ onUpdated?: () => void }> = ({ onUpdated }
         <div className="bg-white dark:bg-slate-900 p-5 rounded-xl border border-slate-200 dark:border-slate-800 space-y-3">
           <h2 className="font-display font-bold text-sm">Company Letterhead &amp; Registration</h2>
           <div>
-            <label className="block font-medium mb-1">Company Legal Name</label>
+            <label className="block font-medium mb-1">Company Legal Name *</label>
             <input
+              required
               value={company.name || ''}
               onChange={(e) => setCompany({ ...company, name: e.target.value })}
               className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
@@ -358,6 +387,33 @@ export const SettingsView: React.FC<{ onUpdated?: () => void }> = ({ onUpdated }
               onChange={(e) => setCompany({ ...company, address: e.target.value })}
               className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
             />
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label className="block font-medium mb-1">Phone</label>
+              <input
+                value={company.phone || ''}
+                onChange={(e) => setCompany({ ...company, phone: e.target.value })}
+                className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+              />
+            </div>
+            <div>
+              <label className="block font-medium mb-1">Official Email</label>
+              <input
+                type="email"
+                value={company.email || ''}
+                onChange={(e) => setCompany({ ...company, email: e.target.value })}
+                className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+              />
+            </div>
+            <div>
+              <label className="block font-medium mb-1">Website</label>
+              <input
+                value={company.website || ''}
+                onChange={(e) => setCompany({ ...company, website: e.target.value })}
+                className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+              />
+            </div>
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
@@ -380,7 +436,7 @@ export const SettingsView: React.FC<{ onUpdated?: () => void }> = ({ onUpdated }
         </div>
 
         <div className="bg-white dark:bg-slate-900 p-5 rounded-xl border border-slate-200 dark:border-slate-800 space-y-3">
-          <h2 className="font-display font-bold text-sm">BOQ Measurement &amp; Financial Defaults</h2>
+          <h2 className="font-display font-bold text-sm">BOQ Measurement, Prefixes &amp; Financial Defaults</h2>
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block font-medium mb-1">Default Measurement Mode</label>
@@ -439,10 +495,69 @@ export const SettingsView: React.FC<{ onUpdated?: () => void }> = ({ onUpdated }
               </select>
             </div>
             <div>
+              <label className="block font-medium mb-1">Signature Title</label>
+              <input
+                value={settings.signatureTitle || 'Authorized Signatory'}
+                onChange={(e) => setSettings({ ...settings, signatureTitle: e.target.value })}
+                className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+              />
+            </div>
+            <div>
               <label className="block font-medium mb-1">Quotation Prefix</label>
               <input
                 value={settings.quotationPrefix || 'QTN'}
                 onChange={(e) => setSettings({ ...settings, quotationPrefix: e.target.value })}
+                className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+              />
+            </div>
+            <div>
+              <label className="block font-medium mb-1">Invoice Prefix</label>
+              <input
+                value={settings.invoicePrefix || 'INV'}
+                onChange={(e) => setSettings({ ...settings, invoicePrefix: e.target.value })}
+                className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+              />
+            </div>
+            <div>
+              <label className="block font-medium mb-1">Project Prefix</label>
+              <input
+                value={settings.projectPrefix || 'PRJ'}
+                onChange={(e) => setSettings({ ...settings, projectPrefix: e.target.value })}
+                className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+              />
+            </div>
+            <div>
+              <label className="block font-medium mb-1">Voucher Prefix</label>
+              <input
+                value={settings.voucherPrefix || 'VCH'}
+                onChange={(e) => setSettings({ ...settings, voucherPrefix: e.target.value })}
+                className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+              />
+            </div>
+          </div>
+          <div>
+            <label className="block font-medium mb-1">Default Quotation Terms &amp; Conditions</label>
+            <textarea
+              rows={2}
+              value={settings.termsAndConditions || ''}
+              onChange={(e) => setSettings({ ...settings, termsAndConditions: e.target.value })}
+              className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+            />
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block font-medium mb-1">Default Warranty Text</label>
+              <input
+                value={settings.warrantyText || ''}
+                onChange={(e) => setSettings({ ...settings, warrantyText: e.target.value })}
+                className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+              />
+            </div>
+            <div>
+              <label className="block font-medium mb-1">Default Exclusions</label>
+              <input
+                value={settings.exclusionsText || ''}
+                onChange={(e) => setSettings({ ...settings, exclusionsText: e.target.value })}
                 className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
               />
             </div>
@@ -494,6 +609,18 @@ export const HelpView: React.FC = () => {
             <li><strong>Double-Entry Ledger:</strong> Every posted expense, invoice, and receipt generates a balanced voucher (Debit = Credit). Corrections use reversals, never deletion.</li>
             <li><strong>Client Advances:</strong> Advance deposits are recorded as Client Advance Liability (2100) until earned via invoices.</li>
           </ul>
+        </div>
+      </div>
+
+      <div className="bg-white dark:bg-slate-900 p-5 rounded-xl border border-slate-200 dark:border-slate-800">
+        <h2 className="font-display font-bold text-sm mb-3">Quick Workflow Links</h2>
+        <div className="flex flex-wrap gap-2">
+          <Link to="/projects/new" className="px-3 py-1.5 rounded-lg bg-[#2563EB] text-white font-semibold">+ New Project</Link>
+          <Link to="/boqs/new" className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold hover:bg-slate-50 dark:hover:bg-slate-800">+ New BOQ Schedule</Link>
+          <Link to="/quotations/new" className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold hover:bg-slate-50 dark:hover:bg-slate-800">+ Client Quotation</Link>
+          <Link to="/expenses/new" className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold hover:bg-slate-50 dark:hover:bg-slate-800">+ Record Expense</Link>
+          <Link to="/reports" className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold hover:bg-slate-50 dark:hover:bg-slate-800">Reports Center</Link>
+          <Link to="/settings" className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold hover:bg-slate-50 dark:hover:bg-slate-800">Company Settings</Link>
         </div>
       </div>
     </div>

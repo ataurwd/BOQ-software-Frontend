@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useMemo } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Printer, Download, FileSpreadsheet, Lock, Eye } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { formatBDT } from '../utils/accounting';
@@ -37,15 +38,25 @@ const REPORT_CATALOG: ReportMeta[] = [
 ];
 
 export const ReportsView: React.FC<{ company: any; permissions: string[] }> = ({ company, permissions }) => {
-  const [selectedId, setSelectedId] = useState<string>('detailed_boq');
-  const [projectId, setProjectId] = useState<string>('all');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [selectedId, setSelectedId] = useState<string>(searchParams.get('report') || 'detailed_boq');
+  const [projectId, setProjectId] = useState<string>(searchParams.get('projectId') || 'all');
   const [bundle, setBundle] = useState<any>(null);
   const [boqDetail, setBoqDetail] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
   const canViewInternal = permissions.includes('reports.financial');
 
   useEffect(() => {
+    const rParam = searchParams.get('report');
+    const pParam = searchParams.get('projectId');
+    if (rParam && REPORT_CATALOG.some((r) => r.id === rParam)) setSelectedId(rParam);
+    if (pParam) setProjectId(pParam);
+  }, [searchParams]);
+
+  useEffect(() => {
+    setError('');
     Promise.all([
       apiFetch('/api/projects'),
       apiFetch('/api/boqs'),
@@ -58,15 +69,40 @@ export const ReportsView: React.FC<{ company: any; permissions: string[] }> = ({
       apiFetch('/api/dashboard').catch(() => null),
       apiFetch('/api/quotations').catch(() => []),
     ])
-      .then(async ([projects, boqs, expenses, invoices, payments, suppliers, profitability, ledger, dashboard, quotations]) => {
+      .then(([projects, boqs, expenses, invoices, payments, suppliers, profitability, ledger, dashboard, quotations]) => {
         setBundle({ projects, boqs, expenses, invoices, payments, suppliers, profitability, ledger, dashboard, quotations });
-        if (boqs.length > 0) {
-          const detail = await apiFetch(`/api/boqs/${boqs[0].id}`);
-          setBoqDetail(detail);
-        }
       })
+      .catch((err: any) => setError(err.message || 'Failed to load reports dataset'))
       .finally(() => setLoading(false));
   }, []);
+
+  useEffect(() => {
+    const boqs = bundle?.boqs || [];
+    if (boqs.length === 0) {
+      setBoqDetail(null);
+      return;
+    }
+    const matchingBoq = projectId === 'all' ? boqs[0] : boqs.find((b: any) => b.projectId === projectId) || boqs[0];
+    if (!matchingBoq) return;
+    apiFetch(`/api/boqs/${matchingBoq.id}`)
+      .then(setBoqDetail)
+      .catch(() => setBoqDetail(null));
+  }, [bundle, projectId]);
+
+  const selectReport = (id: string) => {
+    setSelectedId(id);
+    const next = new URLSearchParams(searchParams);
+    next.set('report', id);
+    setSearchParams(next, { replace: true });
+  };
+
+  const selectProject = (pid: string) => {
+    setProjectId(pid);
+    const next = new URLSearchParams(searchParams);
+    if (pid === 'all') next.delete('projectId');
+    else next.set('projectId', pid);
+    setSearchParams(next, { replace: true });
+  };
 
   const selectedMeta = REPORT_CATALOG.find((r) => r.id === selectedId) || REPORT_CATALOG[0];
 
@@ -114,7 +150,7 @@ export const ReportsView: React.FC<{ company: any; permissions: string[] }> = ({
         };
       }
       case 'client_quotation': {
-        const q = quotations[0];
+        const q = (quotations || []).find((x: any) => matchProj(x.projectId)) || quotations[0];
         const items = q?.items || [];
         return {
           columns: [
@@ -379,7 +415,7 @@ export const ReportsView: React.FC<{ company: any; permissions: string[] }> = ({
         <div className="flex flex-wrap xl:flex-nowrap items-center gap-2 shrink-0">
           <select
             value={projectId}
-            onChange={(e) => setProjectId(e.target.value)}
+            onChange={(e) => selectProject(e.target.value)}
             className="text-xs px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 max-w-[240px]"
           >
             <option value="all">All Projects</option>
@@ -416,13 +452,19 @@ export const ReportsView: React.FC<{ company: any; permissions: string[] }> = ({
         </div>
       </div>
 
+      {error && (
+        <div className="p-3 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-800 text-xs text-red-700 dark:text-red-300">
+          {error}
+        </div>
+      )}
+
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         <div className="lg:col-span-4 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-3 space-y-1 max-h-[680px] overflow-y-auto print:hidden">
           {accessibleCatalog.map((r) => (
             <button
               key={r.id}
               type="button"
-              onClick={() => setSelectedId(r.id)}
+              onClick={() => selectReport(r.id)}
               className={`w-full text-left px-3 py-2.5 rounded-lg text-xs transition flex items-center justify-between gap-2 ${
                 selectedId === r.id
                   ? 'bg-[#0F172A] text-white'
@@ -461,6 +503,14 @@ export const ReportsView: React.FC<{ company: any; permissions: string[] }> = ({
             <div className="text-right text-xs text-slate-500">
               <div>A4 {selectedMeta.orientation.toUpperCase()}</div>
               <div>Currency: BDT (৳)</div>
+              {boqDetail?.header?.id && (
+                <Link
+                  to={`/boqs/${boqDetail.header.id}`}
+                  className="text-[#2563EB] hover:underline font-semibold inline-block mt-1 print:hidden"
+                >
+                  Open Source BOQ
+                </Link>
+              )}
             </div>
           </div>
 
