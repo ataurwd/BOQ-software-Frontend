@@ -1,5 +1,10 @@
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
+import {
+  STUDIO_MATRA_LOGO_DATA_URL,
+  STUDIO_MATRA_LOGO_HEIGHT,
+  STUDIO_MATRA_LOGO_WIDTH,
+} from '../assets/studioMatraLogo';
 
 export interface ProposalLineItem {
   localId: string;
@@ -194,20 +199,8 @@ function nl2brEscaped(text: unknown): string {
   return escapeHtml(text).replace(/\r?\n/g, '<br />');
 }
 
-function buildBrandBadgeSvg(companyName: string): string {
-  const initials = (companyName || 'SM')
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((w) => w[0]?.toUpperCase() || '')
-    .join('');
-  return `data:image/svg+xml;utf8,${encodeURIComponent(
-    `<svg xmlns="http://www.w3.org/2000/svg" width="128" height="62" viewBox="0 0 128 62"><rect x="2" y="2" width="124" height="58" rx="4" fill="#ffffff" stroke="#0f172a" stroke-width="2"/><text x="64" y="34" text-anchor="middle" font-family="Arial, sans-serif" font-weight="800" font-size="20" fill="#0f172a" letter-spacing="2">${escapeHtml(
-      initials || 'SM'
-    )}</text><text x="64" y="50" text-anchor="middle" font-family="Arial, sans-serif" font-weight="600" font-size="7.5" fill="#475569" letter-spacing="1">${escapeHtml(
-      (companyName || 'ARCHITECTURE').slice(0, 18).toUpperCase()
-    )}</text></svg>`
-  )}`;
+export function resolveProposalLogoUrl(company?: ProposalCompanyBrand): string {
+  return company?.logoUrl?.trim() || STUDIO_MATRA_LOGO_DATA_URL;
 }
 
 /**
@@ -223,7 +216,7 @@ export function buildProposalHtml(
   const companyPhone = company.phone?.trim() || '+880 1700-000000';
   const companyEmail = company.email?.trim() || 'info@company.com';
   const companyWebsite = company.website?.trim() || 'www.company.com';
-  const logoSrc = company.logoUrl?.trim() || buildBrandBadgeSvg(companyName);
+  const logoSrc = resolveProposalLogoUrl(company);
 
   const boqDate =
     doc.boqDate?.trim() ||
@@ -487,10 +480,87 @@ export function printArchitecturalProposal(
   }, 450);
 }
 
+interface PreparedPdfLogoAssets {
+  headerDataUrl: string;
+  watermarkDataUrl: string;
+  aspectRatio: number;
+}
+
+function loadImageElement(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    if (!src.startsWith('data:')) {
+      img.crossOrigin = 'anonymous';
+    }
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('Failed to load logo image'));
+    img.src = src;
+  });
+}
+
+async function preparePdfLogoAssets(src: string): Promise<PreparedPdfLogoAssets> {
+  const fallbackAspect = STUDIO_MATRA_LOGO_WIDTH / STUDIO_MATRA_LOGO_HEIGHT;
+  if (typeof document === 'undefined') {
+    return {
+      headerDataUrl: STUDIO_MATRA_LOGO_DATA_URL,
+      watermarkDataUrl: STUDIO_MATRA_LOGO_DATA_URL,
+      aspectRatio: fallbackAspect,
+    };
+  }
+
+  let img: HTMLImageElement;
+  try {
+    img = await loadImageElement(src);
+  } catch {
+    img = await loadImageElement(STUDIO_MATRA_LOGO_DATA_URL);
+  }
+
+  const w = img.naturalWidth || STUDIO_MATRA_LOGO_WIDTH;
+  const h = img.naturalHeight || STUDIO_MATRA_LOGO_HEIGHT;
+  const aspectRatio = w > 0 && h > 0 ? w / h : fallbackAspect;
+
+  const headerCanvas = document.createElement('canvas');
+  headerCanvas.width = w;
+  headerCanvas.height = h;
+  const hCtx = headerCanvas.getContext('2d');
+  hCtx?.drawImage(img, 0, 0, w, h);
+  const headerDataUrl = headerCanvas.toDataURL('image/png');
+
+  // Create faint grayscale transparent-background watermark PNG for reliable PDF layering
+  const wmCanvas = document.createElement('canvas');
+  wmCanvas.width = w;
+  wmCanvas.height = h;
+  const wCtx = wmCanvas.getContext('2d');
+  if (wCtx) {
+    wCtx.drawImage(img, 0, 0, w, h);
+    const imgData = wCtx.getImageData(0, 0, w, h);
+    const data = imgData.data;
+    for (let i = 0; i < data.length; i += 4) {
+      const r = data[i];
+      const g = data[i + 1];
+      const b = data[i + 2];
+      const a = data[i + 3];
+      if (a === 0 || (r > 242 && g > 242 && b > 242)) {
+        data[i + 3] = 0;
+      } else {
+        const lum = Math.round(0.299 * r + 0.587 * g + 0.114 * b);
+        data[i] = lum;
+        data[i + 1] = lum;
+        data[i + 2] = lum;
+        data[i + 3] = Math.round(a * 0.12);
+      }
+    }
+    wCtx.putImageData(imgData, 0, 0);
+  }
+  const watermarkDataUrl = wmCanvas.toDataURL('image/png');
+
+  return { headerDataUrl, watermarkDataUrl, aspectRatio };
+}
+
 /**
- * Generates and directly downloads a clean multi-page A4 vector PDF matching Studio Matra's BOQ proposal layout.
+ * Generates and directly downloads a clean multi-page A4 PDF matching Studio Matra's BOQ proposal layout.
  */
-export function downloadArchitecturalProposalPdf(
+export async function downloadArchitecturalProposalPdf(
   docData: ArchitecturalBoqDocument,
   items: ProposalLineItem[],
   company: ProposalCompanyBrand
@@ -505,33 +575,37 @@ export function downloadArchitecturalProposalPdf(
   const pageHeight = pdf.internal.pageSize.getHeight();
   const marginX = 16;
   const currency = (docData.currency || 'BDT').replace(/৳/g, 'BDT');
-  const companyName = company.name?.trim() || 'BOQ WIZ Studio';
   const companyAddress = company.address?.trim() || 'Mirpur DOHS, Dhaka 1216, Bangladesh';
   const companyPhone = company.phone?.trim() || '+880 1700-000000';
   const companyEmail = company.email?.trim() || 'info@company.com';
   const companyWebsite = company.website?.trim() || 'www.company.com';
 
-  const drawPageChrome = (pageNum: number, totalPages?: number) => {
-    // Top-right firm badge
-    pdf.setFont('helvetica', 'bold');
-    pdf.setFontSize(12);
-    pdf.setTextColor(15, 23, 42);
-    pdf.text(companyName.toUpperCase(), pageWidth - marginX, 14, { align: 'right' });
-    if (company.tagline) {
-      pdf.setFont('helvetica', 'normal');
-      pdf.setFontSize(7.5);
-      pdf.setTextColor(100, 116, 139);
-      pdf.text(company.tagline, pageWidth - marginX, 18.5, { align: 'right' });
-    }
+  const logoAssets = await preparePdfLogoAssets(resolveProposalLogoUrl(company));
+  const headerLogoH = 18;
+  const headerLogoW = headerLogoH * logoAssets.aspectRatio;
+  const watermarkW = 84;
+  const watermarkH = watermarkW / logoAssets.aspectRatio;
 
-    // Subtle center watermark
-    pdf.setFont('helvetica', 'bold');
-    pdf.setFontSize(34);
-    pdf.setTextColor(241, 245, 249);
-    pdf.text(companyName.toUpperCase(), pageWidth / 2, pageHeight / 2, {
-      align: 'center',
-      angle: 28,
-    });
+  const drawPageChrome = (pageNum: number, totalPages?: number) => {
+    // Centered faint logo watermark behind document content
+    pdf.addImage(
+      logoAssets.watermarkDataUrl,
+      'PNG',
+      (pageWidth - watermarkW) / 2,
+      (pageHeight - watermarkH) / 2,
+      watermarkW,
+      watermarkH
+    );
+
+    // Top-right logo header
+    pdf.addImage(
+      logoAssets.headerDataUrl,
+      'PNG',
+      pageWidth - marginX - headerLogoW,
+      6.5,
+      headerLogoW,
+      headerLogoH
+    );
 
     // Bottom repeating company footer
     pdf.setDrawColor(212, 212, 212);
@@ -550,7 +624,7 @@ export function downloadArchitecturalProposalPdf(
 
   drawPageChrome(1);
 
-  let y = 26;
+  let y = 28;
   const boqDate =
     docData.boqDate?.trim() ||
     new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'long', year: 'numeric' });
@@ -662,7 +736,7 @@ export function downloadArchitecturalProposalPdf(
 
   autoTable(pdf, {
     startY: y,
-    margin: { left: marginX, right: marginX, top: 24, bottom: 26 },
+    margin: { left: marginX, right: marginX, top: 27, bottom: 26 },
     head: [['Sl. No.', 'Description', 'Sft', 'Per Sft', `Amount (${currency})`]],
     body: tableBody,
     theme: 'grid',
@@ -689,7 +763,7 @@ export function downloadArchitecturalProposalPdf(
       3: { cellWidth: 22, halign: 'center' },
       4: { cellWidth: 30, halign: 'right', fontStyle: 'bold' },
     },
-    didDrawPage: (data) => {
+    willDrawPage: (data) => {
       if (data.pageNumber > 1) {
         drawPageChrome(data.pageNumber);
       }
@@ -712,7 +786,7 @@ export function downloadArchitecturalProposalPdf(
     if (curY + needed > pageHeight - 28) {
       pdf.addPage();
       drawPageChrome(pdf.getNumberOfPages());
-      curY = 26;
+      curY = 28;
     }
   };
 

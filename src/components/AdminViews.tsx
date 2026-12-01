@@ -4,6 +4,7 @@ import { Plus, Shield, Save, Ruler, Keyboard, CheckCircle2 } from 'lucide-react'
 import { apiFetch } from '../lib/api';
 import { RoleDefinition } from '../utils/rbac';
 import { DetailWorkspaceSkeleton, TableSkeleton } from './Skeleton';
+import { STUDIO_MATRA_LOGO_DATA_URL } from '../assets/studioMatraLogo';
 
 /* -------------------------------------------------------------------------- */
 /* 1. RECENT ACTIVITIES & AUDIT HISTORY                                       */
@@ -502,15 +503,20 @@ export const SettingsView: React.FC<{ onUpdated?: () => void }> = ({ onUpdated }
                 />
               </label>
             </div>
-            {company.logoUrl && (
-              <div className="mt-2 p-2.5 rounded-lg border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 inline-block">
+            <div className="mt-2 flex items-center gap-3">
+              <div className="p-2.5 rounded-lg border border-dashed border-slate-300 dark:border-slate-700 bg-white inline-block">
                 <img
-                  src={company.logoUrl}
+                  src={company.logoUrl || STUDIO_MATRA_LOGO_DATA_URL}
                   alt="Company Logo Preview"
                   className="max-h-14 max-w-[200px] object-contain"
                 />
               </div>
-            )}
+              {!company.logoUrl && (
+                <span className="text-[11px] text-slate-400">
+                  Default Studio Matra logo active for PDF header &amp; watermark.
+                </span>
+              )}
+            </div>
           </div>
         </div>
 

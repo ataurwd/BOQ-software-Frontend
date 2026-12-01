@@ -130,4 +130,5 @@ test('calculateProposalFinancials supports fixed & percentage discounts and buil
   assert.ok(!html.includes('Child Room <Script>'));
   assert.ok(html.includes('Discount (10%)'));
   assert.ok(html.includes('9,000'));
+  assert.ok(html.includes('data:image/png;base64,'));
 });
