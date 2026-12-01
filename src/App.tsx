@@ -356,7 +356,7 @@ export default function App() {
           </button>
         </div>
 
-        <nav className="flex-1 overflow-y-auto py-3 px-2 space-y-4">
+        <nav className="sidebar-scroll flex-1 overflow-y-auto overscroll-contain py-3 px-2 space-y-4">
           {groupedNav.map(([group, items]) => (
             <div key={group}>
               {!sidebarCollapsed && (
