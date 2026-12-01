@@ -46,7 +46,7 @@ import {
   FileCheck2,
   ShieldCheck,
 } from 'lucide-react';
-import { apiFetch, setAuthToken } from './lib/api';
+import { apiFetch, getAuthToken, setAuthToken } from './lib/api';
 import { buildRoute, resolveLocation } from './routes';
 import { Lang, t } from './utils/i18n';
 import { hasPermission } from './utils/rbac';
@@ -164,21 +164,27 @@ export default function App() {
   const [notifications, setNotifications] = useState<any[]>([]);
   const [showQuickCreate, setShowQuickCreate] = useState(false);
 
-  const loadWorkspaceMeta = async () => {
+  const loadWorkspaceMeta = async (opts?: { refreshIdentity?: boolean }) => {
+    const refreshIdentity = opts?.refreshIdentity ?? false;
     try {
       const [me, hist, projs, boqs, clis] = await Promise.all([
-        apiFetch('/api/auth/me'),
+        refreshIdentity ? apiFetch('/api/auth/me') : Promise.resolve(null),
         apiFetch('/api/history').catch(() => ({ notifications: [] })),
         apiFetch('/api/projects').catch(() => []),
         apiFetch('/api/boqs').catch(() => []),
         apiFetch('/api/clients').catch(() => []),
       ]);
-      setUser(me.user);
-      setCompany(me.company);
+      if (me) {
+        setUser(me.user);
+        setCompany(me.company);
+      }
       setNotifications(hist.notifications || []);
       setSearchData({ projects: projs, boqs, clients: clis });
     } catch {
-      setUser(null);
+      if (refreshIdentity) {
+        setAuthToken(null, null);
+        setUser(null);
+      }
     }
   };
 
@@ -191,23 +197,28 @@ export default function App() {
       try {
         const session = await apiFetch('/api/auth/session');
         if (session?.authenticated) {
+          if (session.token || session.company?.id) {
+            setAuthToken(session.token || getAuthToken(), session.company?.id);
+          }
           setUser(session.user);
           setCompany(session.company);
-          await loadWorkspaceMeta();
+          await loadWorkspaceMeta({ refreshIdentity: false });
           return;
         }
+        setAuthToken(null, null);
         const params = new URLSearchParams(window.location.search);
         if (params.get('autostart') === '1') {
           const demo = await apiFetch('/api/auth/demo-session', {
             method: 'POST',
             body: JSON.stringify({ roleCode: 'owner' }),
           });
-          setAuthToken(demo.token, demo.company?.id);
+          setAuthToken(demo.token, demo.company?.id, true);
           setUser(demo.user);
           setCompany(demo.company);
-          await loadWorkspaceMeta();
+          await loadWorkspaceMeta({ refreshIdentity: false });
         }
       } catch {
+        setAuthToken(null, null);
         setUser(null);
       } finally {
         setSessionLoading(false);
@@ -217,9 +228,12 @@ export default function App() {
   }, []);
 
   const handleAuthenticated = async (payload: any) => {
+    if (payload.token || payload.company?.id || payload.companyId) {
+      setAuthToken(payload.token || getAuthToken(), payload.company?.id || payload.companyId);
+    }
     setUser(payload.user);
     if (payload.company) setCompany(payload.company);
-    await loadWorkspaceMeta();
+    await loadWorkspaceMeta({ refreshIdentity: false });
     const isAuthRoute = ['/', '/login', '/register', '/reset-password'].includes(location.pathname);
     if (isAuthRoute) {
       routerNavigate('/dashboard', { replace: true });
@@ -730,7 +744,7 @@ export default function App() {
           {activePage === 'history' && <HistoryView mode="history" />}
           {activePage === 'audit_logs' && <HistoryView mode="audit" />}
           {activePage === 'user_management' && <UsersView />}
-          {activePage === 'settings' && <SettingsView onUpdated={loadWorkspaceMeta} />}
+          {activePage === 'settings' && <SettingsView onUpdated={() => loadWorkspaceMeta({ refreshIdentity: true })} />}
           {activePage === 'help_support' && <HelpView />}
         </main>
       </div>

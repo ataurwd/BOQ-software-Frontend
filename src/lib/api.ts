@@ -1,12 +1,47 @@
 const API_BASE = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
+const TOKEN_STORAGE_KEY = 'boqwiz_auth_token';
+const COMPANY_STORAGE_KEY = 'boqwiz_company_id';
 
-let inMemoryToken: string | null = null;
-let activeCompanyId: string | null = null;
+function readStoredValue(key: string): string | null {
+  try {
+    return window.sessionStorage.getItem(key) || window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
 
-export function setAuthToken(token: string | null, companyId?: string | null) {
+function writeStoredValue(key: string, value: string | null, persist = true): void {
+  try {
+    if (!value) {
+      window.sessionStorage.removeItem(key);
+      window.localStorage.removeItem(key);
+      return;
+    }
+    if (persist) {
+      window.localStorage.setItem(key, value);
+      window.sessionStorage.removeItem(key);
+    } else {
+      window.sessionStorage.setItem(key, value);
+      window.localStorage.removeItem(key);
+    }
+  } catch {
+    // Ignore storage access errors in restricted environments
+  }
+}
+
+let inMemoryToken: string | null = typeof window !== 'undefined' ? readStoredValue(TOKEN_STORAGE_KEY) : null;
+let activeCompanyId: string | null = typeof window !== 'undefined' ? readStoredValue(COMPANY_STORAGE_KEY) : null;
+
+export function setAuthToken(token: string | null, companyId?: string | null, persist = true) {
   inMemoryToken = token;
+  if (typeof window !== 'undefined') {
+    writeStoredValue(TOKEN_STORAGE_KEY, token, persist);
+  }
   if (companyId !== undefined) {
     activeCompanyId = companyId;
+    if (typeof window !== 'undefined') {
+      writeStoredValue(COMPANY_STORAGE_KEY, companyId, persist);
+    }
   }
 }
 

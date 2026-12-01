@@ -99,7 +99,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
         setLoading(false);
         return;
       }
-      setAuthToken(res.token, res.companyId);
+      setAuthToken(res.token, res.companyId, rememberMe);
       onAuthenticated(res);
     } catch (err: any) {
       setError(err.message || 'Sign in failed');
@@ -168,7 +168,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
     try {
       const cred = await signInWithPopup(auth, googleAuthProvider);
       const idToken = await cred.user.getIdToken();
-      setAuthToken(idToken);
+      setAuthToken(idToken, undefined, false);
       const me = await apiFetch('/api/auth/me');
       onAuthenticated(me);
     } catch (err: any) {
