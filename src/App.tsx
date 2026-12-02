@@ -265,24 +265,6 @@ export default function App() {
           return;
         }
         clearSessionContext();
-        const params = new URLSearchParams(window.location.search);
-        if (params.get('autostart') === '1') {
-          const cfg = await apiFetch('/api/auth/config').catch(() => ({ demoModeEnabled: false }));
-          if (cfg?.demoModeEnabled) {
-            const demo = await apiFetch('/api/auth/demo-session', {
-              method: 'POST',
-              body: JSON.stringify({ roleCode: 'owner' }),
-            });
-            setSessionContext({
-              csrfToken: demo.csrfToken,
-              companyId: demo.company?.id,
-              persistCompany: true,
-            });
-            setUser(demo.user);
-            setCompany(demo.company);
-            await loadWorkspaceMeta({ refreshIdentity: false });
-          }
-        }
       } catch {
         clearSessionContext();
         setUser(null);

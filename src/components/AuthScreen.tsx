@@ -1,11 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Eye, EyeOff, ArrowRight, ShieldCheck, Building2, KeyRound, Mail, UserCheck } from 'lucide-react';
+import { Eye, EyeOff, ArrowRight, Building2, KeyRound, Mail, UserCheck } from 'lucide-react';
 import { signInWithPopup } from 'firebase/auth';
 import { auth, googleAuthProvider, isFirebaseClientConfigured } from '../lib/firebase';
 import { apiFetch, setSessionContext } from '../lib/api';
 import { BoqWizLogo } from './BoqWizLogo';
-import { ShimmerBar } from './Skeleton';
 import loginBackdropUrl from '../assets/images/login_architecture_backdrop_1795784200887.jpg';
 
 interface AuthScreenProps {
@@ -53,15 +52,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
   const [inviteFullName, setInviteFullName] = useState('');
   const [invitePassword, setInvitePassword] = useState('');
 
-  // Server auth capabilities & optional demo role launcher (disabled by default in production)
+  // Server auth capabilities
   const [firebaseEnabled, setFirebaseEnabled] = useState(false);
-  const [demoRole, setDemoRole] = useState('');
-  const [demoMeta, setDemoMeta] = useState<{
-    available: boolean;
-    companyName?: string;
-    projectNames?: string[];
-    roles: Array<{ roleCode: string; roleName: string }>;
-  } | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [info, setInfo] = useState('');
@@ -104,22 +96,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
     apiFetch('/api/auth/config')
       .then((cfg) => {
         setFirebaseEnabled(Boolean(cfg?.firebaseEnabled) && isFirebaseClientConfigured);
-        if (!cfg?.demoModeEnabled) {
-          setDemoMeta({ available: false, roles: [] });
-          return null;
-        }
-        return apiFetch('/api/auth/demo-meta');
-      })
-      .then((res) => {
-        if (!res) return;
-        setDemoMeta(res);
-        if (res?.roles?.length) {
-          const preferred = res.roles.find((r: any) => r.roleCode === 'owner') || res.roles[0];
-          setDemoRole(preferred.roleCode);
-        }
       })
       .catch(() => {
-        setDemoMeta({ available: false, roles: [] });
+        setFirebaseEnabled(false);
       });
   }, []);
 
@@ -250,23 +229,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
       onAuthenticated(res);
     } catch (err: any) {
       setError(err.message || 'Google Sign-In was cancelled or failed');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleDemoLaunch = async () => {
-    setError('');
-    setLoading(true);
-    try {
-      const res = await apiFetch('/api/auth/demo-session', {
-        method: 'POST',
-        body: JSON.stringify({ roleCode: demoRole }),
-      });
-      setSessionContext({ csrfToken: res.csrfToken, companyId: res.company?.id, persistCompany: true });
-      onAuthenticated(res);
-    } catch (err: any) {
-      setError(err.message || 'Failed to launch demo workspace');
     } finally {
       setLoading(false);
     }
@@ -699,61 +661,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
                 <span>{loading ? 'Joining Workspace...' : 'Accept Workspace Invitation'}</span>
               </button>
             </form>
-          )}
-
-          {/* Demonstration Company Launcher (only displayed when ENABLE_DEMO_MODE=true on backend) */}
-          {demoMeta === null && (
-            <div className="pt-5 border-t border-slate-200 dark:border-slate-800 space-y-3" aria-busy="true">
-              <div className="flex items-center justify-between">
-                <ShimmerBar className="h-3.5 w-44" />
-                <ShimmerBar className="h-3 w-28" />
-              </div>
-              <div className="flex gap-2">
-                <ShimmerBar className="h-9 w-40 rounded-lg" />
-                <ShimmerBar className="h-9 flex-1 rounded-lg" />
-              </div>
-              <ShimmerBar className="h-3 w-64" />
-            </div>
-          )}
-
-          {demoMeta?.available && (
-            <div className="pt-5 border-t border-slate-200 dark:border-slate-800 space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
-                  <ShieldCheck className="w-4 h-4 text-[#10B981]" />
-                  <span>Demonstration Company Workspace</span>
-                </span>
-                {demoMeta.companyName && <span className="text-xs text-slate-500">{demoMeta.companyName}</span>}
-              </div>
-
-              <div className="flex gap-2">
-                <select
-                  aria-label="Select demo user role"
-                  value={demoRole}
-                  onChange={(e) => setDemoRole(e.target.value)}
-                  className="px-3 py-2 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200"
-                >
-                  {demoMeta.roles.map((r) => (
-                    <option key={r.roleCode} value={r.roleCode}>
-                      {r.roleName}
-                    </option>
-                  ))}
-                </select>
-                <button
-                  type="button"
-                  onClick={handleDemoLaunch}
-                  disabled={loading}
-                  className="flex-1 py-2 px-3 rounded-lg bg-[#10B981] hover:bg-emerald-600 text-white text-xs font-semibold transition-colors disabled:opacity-60"
-                >
-                  Launch Live Demo
-                </button>
-              </div>
-              {demoMeta.projectNames && demoMeta.projectNames.length > 0 && (
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Pre-loaded sandbox projects: {demoMeta.projectNames.join(' · ')}
-                </p>
-              )}
-            </div>
           )}
         </div>
       </div>
