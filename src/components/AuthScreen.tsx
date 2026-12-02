@@ -125,7 +125,12 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
         setLoading(false);
         return;
       }
-      setSessionContext({ csrfToken: res.csrfToken, companyId: res.companyId, persistCompany: rememberMe });
+      setSessionContext({
+        csrfToken: res.csrfToken,
+        accessToken: res.accessToken,
+        companyId: res.companyId,
+        persistCompany: rememberMe,
+      });
       onAuthenticated(res);
     } catch (err: any) {
       setError(err.message || 'Sign in failed');
@@ -149,7 +154,12 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
           password: regPassword,
         }),
       });
-      setSessionContext({ csrfToken: res.csrfToken, companyId: res.company?.id, persistCompany: true });
+      setSessionContext({
+        csrfToken: res.csrfToken,
+        accessToken: res.accessToken,
+        companyId: res.company?.id,
+        persistCompany: true,
+      });
       onAuthenticated(res);
     } catch (err: any) {
       setError(err.message || 'Registration failed');
@@ -202,7 +212,12 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
           ...(invitePassword ? { password: invitePassword } : {}),
         }),
       });
-      setSessionContext({ csrfToken: res.csrfToken, companyId: res.company?.id, persistCompany: true });
+      setSessionContext({
+        csrfToken: res.csrfToken,
+        accessToken: res.accessToken,
+        companyId: res.company?.id,
+        persistCompany: true,
+      });
       onAuthenticated(res);
     } catch (err: any) {
       setError(err.message || 'Could not accept invitation');
@@ -225,7 +240,12 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
         method: 'POST',
         body: JSON.stringify({ idToken }),
       });
-      setSessionContext({ csrfToken: res.csrfToken, companyId: res.companyId || res.company?.id, persistCompany: true });
+      setSessionContext({
+        csrfToken: res.csrfToken,
+        accessToken: res.accessToken,
+        companyId: res.companyId || res.company?.id,
+        persistCompany: true,
+      });
       onAuthenticated(res);
     } catch (err: any) {
       setError(err.message || 'Google Sign-In was cancelled or failed');
