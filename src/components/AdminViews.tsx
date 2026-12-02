@@ -1,11 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Plus, Shield, Save, Ruler, Keyboard, CheckCircle2, Trash2, KeyRound } from 'lucide-react';
+import { Save, Ruler, Keyboard, CheckCircle2, KeyRound, Lock } from 'lucide-react';
 import { apiFetch } from '../lib/api';
-import { RoleDefinition } from '../utils/rbac';
 import { DetailWorkspaceSkeleton, TableSkeleton } from './Skeleton';
 import { STUDIO_MATRA_LOGO_DATA_URL } from '../assets/studioMatraLogo';
 import { ALLOWED_LOGO_MIME_TYPES, getSafeLogoSrc, MAX_LOGO_FILE_BYTES } from '../utils/security';
+import { PasswordField } from './UserManagementView';
+
+export { UsersView } from './UserManagementView';
 
 /* -------------------------------------------------------------------------- */
 /* 1. RECENT ACTIVITIES & AUDIT HISTORY                                       */
@@ -111,296 +113,6 @@ export const HistoryView: React.FC<{ mode: 'recent' | 'history' | 'audit' }> = (
 };
 
 /* -------------------------------------------------------------------------- */
-/* 2. USER & RBAC MANAGEMENT                                                  */
-/* -------------------------------------------------------------------------- */
-export const UsersView: React.FC = () => {
-  const [members, setMembers] = useState<any[]>([]);
-  const [invites, setInvites] = useState<any[]>([]);
-  const [roles, setRoles] = useState<RoleDefinition[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [showInvite, setShowInvite] = useState(false);
-  const [form, setForm] = useState({
-    fullName: '',
-    email: '',
-    roleCode: '',
-    department: '',
-  });
-  const [msg, setMsg] = useState('');
-  const [err, setErr] = useState('');
-
-  const loadMembers = async () => {
-    try {
-      const [rows, roleRows, inviteRows] = await Promise.all([
-        apiFetch('/api/users'),
-        apiFetch('/api/roles'),
-        apiFetch('/api/users/invites').catch(() => []),
-      ]);
-      setMembers(rows || []);
-      setRoles(roleRows || []);
-      setInvites(inviteRows || []);
-      setForm((prev) =>
-        prev.roleCode || !roleRows?.length
-          ? prev
-          : { ...prev, roleCode: roleRows.find((r: any) => r.code === 'estimator')?.code || roleRows[0].code }
-      );
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    loadMembers();
-  }, []);
-
-  const handleInvite = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setMsg('');
-    setErr('');
-    try {
-      await apiFetch('/api/users/invite', {
-        method: 'POST',
-        body: JSON.stringify(form),
-      });
-      setShowInvite(false);
-      const defaultRole = roles.find((r) => r.code === 'estimator')?.code || roles[0]?.code || '';
-      setForm({ fullName: '', email: '', roleCode: defaultRole, department: '' });
-      setMsg('Invitation email dispatched. The user will join once they accept the link.');
-      await loadMembers();
-    } catch (e: any) {
-      setErr(e.message || 'Failed to send invitation');
-    }
-  };
-
-  const handleRevokeInvite = async (inviteId: string, email: string) => {
-    if (!window.confirm(`Revoke pending invitation for "${email}"?`)) return;
-    setErr('');
-    try {
-      await apiFetch(`/api/users/invites/${inviteId}`, { method: 'DELETE' });
-      setMsg(`Revoked pending invitation for ${email}.`);
-      await loadMembers();
-    } catch (e: any) {
-      setErr(e.message || 'Failed to revoke invitation');
-    }
-  };
-
-  const handleRoleChange = async (membershipId: string, roleCode: string) => {
-    setErr('');
-    try {
-      await apiFetch(`/api/users/${membershipId}/role`, {
-        method: 'PATCH',
-        body: JSON.stringify({ roleCode }),
-      });
-      await loadMembers();
-    } catch (e: any) {
-      setErr(e.message || 'Failed to update role');
-    }
-  };
-
-  const handleDeleteMember = async (membershipId: string, fullName: string) => {
-    if (!window.confirm(`Remove "${fullName}" from this company workspace?`)) return;
-    setMsg('');
-    setErr('');
-    try {
-      await apiFetch(`/api/users/${membershipId}`, { method: 'DELETE' });
-      setMsg(`Removed ${fullName} from team roster.`);
-      await loadMembers();
-    } catch (e: any) {
-      setErr(e.message || 'Failed to remove team member');
-    }
-  };
-
-  return (
-    <div className="space-y-5">
-      <div className="flex items-center justify-between bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800">
-        <div>
-          <h1 className="font-display text-xl font-bold text-[#0F172A] dark:text-white">
-            Team, Employees &amp; Role-Based Access Control
-          </h1>
-          <p className="text-xs text-slate-500 mt-0.5">
-            {roles.length} security roles isolating confidential company margins, general ledger, and employee records.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => setShowInvite(!showInvite)}
-          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#2563EB] hover:bg-blue-700 text-white text-xs font-semibold"
-        >
-          <Plus className="w-4 h-4" />
-          <span>Invite Employee</span>
-        </button>
-      </div>
-
-      {msg && (
-        <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-700">{msg}</div>
-      )}
-      {err && (
-        <div className="p-3 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-800 text-xs text-red-700 dark:text-red-300">
-          {err}
-        </div>
-      )}
-
-      {showInvite && (
-        <form
-          onSubmit={handleInvite}
-          className="bg-white dark:bg-slate-900 p-5 rounded-xl border border-slate-200 dark:border-slate-800 grid grid-cols-1 md:grid-cols-3 gap-3 text-xs"
-        >
-          <input
-            required
-            placeholder="Full Name *"
-            value={form.fullName}
-            onChange={(e) => setForm({ ...form, fullName: e.target.value })}
-            className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
-          />
-          <input
-            type="email"
-            required
-            placeholder="Work Email *"
-            value={form.email}
-            onChange={(e) => setForm({ ...form, email: e.target.value })}
-            className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
-          />
-          <select
-            value={form.roleCode}
-            onChange={(e) => setForm({ ...form, roleCode: e.target.value })}
-            className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
-          >
-            {roles.map((r) => (
-              <option key={r.code} value={r.code}>
-                {r.name}
-              </option>
-            ))}
-          </select>
-          <input
-            placeholder="Department"
-            value={form.department}
-            onChange={(e) => setForm({ ...form, department: e.target.value })}
-            className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
-          />
-          <div className="md:col-span-2 flex justify-end gap-2">
-            <button
-              type="button"
-              onClick={() => setShowInvite(false)}
-              className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700"
-            >
-              Cancel
-            </button>
-            <button type="submit" className="px-4 py-2 rounded-lg bg-[#10B981] text-white font-semibold">
-              Send Invitation Email
-            </button>
-          </div>
-        </form>
-      )}
-
-      {invites.length > 0 && (
-        <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800 space-y-2 text-xs">
-          <div className="font-semibold text-slate-700 dark:text-slate-200">
-            Pending Workspace Invitations ({invites.length})
-          </div>
-          <div className="divide-y divide-slate-100 dark:divide-slate-800">
-            {invites.map((inv) => (
-              <div key={inv.id} className="py-2 flex items-center justify-between gap-2">
-                <div>
-                  <span className="font-semibold">{inv.fullName}</span>{' '}
-                  <span className="text-slate-500">({inv.email})</span> ·{' '}
-                  <span className="font-mono text-[#2563EB]">{inv.roleCode}</span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => handleRevokeInvite(inv.id, inv.email)}
-                  className="px-2.5 py-1 rounded border border-red-200 text-red-600 hover:bg-red-50"
-                >
-                  Revoke
-                </button>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {loading && members.length === 0 ? (
-        <TableSkeleton rows={5} cols={4} />
-      ) : (
-      <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-x-auto">
-        <table className="w-full text-left border-collapse text-xs">
-          <thead>
-            <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60">
-              <th className="py-3 px-4 font-semibold">Employee</th>
-              <th className="py-3 px-4 font-semibold">Department</th>
-              <th className="py-3 px-4 font-semibold">Assigned Role</th>
-              <th className="py-3 px-4 font-semibold">Last Login</th>
-              <th className="py-3 px-4 font-semibold text-right">Action</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-            {members.map((m) => (
-              <tr key={m.membershipId}>
-                <td className="py-3 px-4">
-                  <div className="font-semibold">{m.fullName}</div>
-                  <div className="text-[11px] text-slate-400">{m.email}</div>
-                </td>
-                <td className="py-3 px-4">{m.department}</td>
-                <td className="py-3 px-4">
-                  <select
-                    value={m.roleCode}
-                    onChange={(e) => handleRoleChange(m.membershipId, e.target.value)}
-                    className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
-                  >
-                    {roles.map((r) => (
-                      <option key={r.code} value={r.code}>
-                        {r.name}
-                      </option>
-                    ))}
-                  </select>
-                </td>
-                <td className="py-3 px-4 tabular-nums text-slate-500">
-                  {m.lastLoginAt ? new Date(m.lastLoginAt).toLocaleString('en-GB') : 'Never'}
-                </td>
-                <td className="py-3 px-4 text-right">
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteMember(m.membershipId, m.fullName)}
-                    className="p-1.5 rounded border border-red-200 dark:border-red-900/60 text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30"
-                    title={`Remove ${m.fullName}`}
-                    aria-label={`Remove ${m.fullName}`}
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      )}
-
-      <div className="bg-white dark:bg-slate-900 p-5 rounded-xl border border-slate-200 dark:border-slate-800">
-        <h2 className="font-display font-bold text-sm mb-3 flex items-center gap-2">
-          <Shield className="w-4 h-4 text-[#2563EB]" />
-          <span>RBAC Roles Summary</span>
-        </h2>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
-          {loading && roles.length === 0 ? (
-            Array.from({ length: 6 }).map((_, i) => (
-              <div key={i} className="p-3 rounded-lg border border-slate-200 dark:border-slate-800 space-y-2">
-                <div className="shimmer-box h-3.5 w-32 rounded" />
-                <div className="shimmer-box h-3 w-full rounded" />
-              </div>
-            ))
-          ) : (
-            roles.map((r) => (
-              <div key={r.code} className="p-3 rounded-lg border border-slate-200 dark:border-slate-800">
-                <div className="font-semibold text-[#0F172A] dark:text-white">{r.name}</div>
-                <div className="text-slate-500 mt-0.5">{r.description}</div>
-              </div>
-            ))
-          )}
-        </div>
-      </div>
-    </div>
-  );
-};
-
-/* -------------------------------------------------------------------------- */
 /* 3. COMPANY SETTINGS                                                        */
 /* -------------------------------------------------------------------------- */
 export const SettingsView: React.FC<{ onUpdated?: () => void }> = ({ onUpdated }) => {
@@ -445,8 +157,9 @@ export const SettingsView: React.FC<{ onUpdated?: () => void }> = ({ onUpdated }
   }
 
   return (
-    <form onSubmit={handleSave} className="space-y-5">
-      <div className="flex items-center justify-between bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800">
+    <div className="space-y-5">
+      <form onSubmit={handleSave} className="space-y-5">
+        <div className="flex items-center justify-between bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800">
         <div>
           <h1 className="font-display text-xl font-bold text-[#0F172A] dark:text-white">
             Company Branding, Tax &amp; Estimation Settings
@@ -754,8 +467,115 @@ export const SettingsView: React.FC<{ onUpdated?: () => void }> = ({ onUpdated }
           </div>
         </div>
       </div>
+      </form>
 
-      <TotpSecurityPanel />
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <ChangePasswordPanel />
+        <TotpSecurityPanel />
+      </div>
+    </div>
+  );
+};
+
+const ChangePasswordPanel: React.FC = () => {
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [statusMsg, setStatusMsg] = useState('');
+  const [errMsg, setErrMsg] = useState('');
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setStatusMsg('');
+    setErrMsg('');
+    if (newPassword.length < 10) {
+      setErrMsg('New password must be at least 10 characters.');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setErrMsg('New password and confirmation do not match.');
+      return;
+    }
+    setSaving(true);
+    try {
+      const res = await apiFetch('/api/auth/change-password', {
+        method: 'POST',
+        body: JSON.stringify({ currentPassword, newPassword }),
+      });
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      setStatusMsg(res.message || 'Password updated successfully.');
+    } catch (err: any) {
+      setErrMsg(err.message || 'Failed to update password');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <form
+      onSubmit={handleSubmit}
+      className="bg-white dark:bg-slate-900 p-5 rounded-xl border border-slate-200 dark:border-slate-800 space-y-3 text-xs"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="font-display font-bold text-sm flex items-center gap-2">
+          <Lock className="w-4 h-4 text-[#2563EB]" />
+          <span>Change My Password</span>
+        </h2>
+      </div>
+
+      {errMsg && (
+        <div role="alert" className="p-2.5 rounded-lg bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-300">
+          {errMsg}
+        </div>
+      )}
+      {statusMsg && (
+        <div role="status" aria-live="polite" className="p-2.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300">
+          {statusMsg}
+        </div>
+      )}
+
+      <PasswordField
+        id="self-current-password"
+        name="currentPassword"
+        label="Current Password"
+        value={currentPassword}
+        onChange={setCurrentPassword}
+        autoComplete="current-password"
+        required={false}
+        placeholder="Enter current password"
+      />
+      <PasswordField
+        id="self-new-password"
+        name="newPassword"
+        label="New Password"
+        value={newPassword}
+        onChange={setNewPassword}
+        autoComplete="new-password"
+        allowGenerate
+        helperText="10–128 characters. Signs out your other devices automatically."
+      />
+      <PasswordField
+        id="self-confirm-password"
+        name="confirmPassword"
+        label="Confirm New Password"
+        value={confirmPassword}
+        onChange={setConfirmPassword}
+        autoComplete="new-password"
+        placeholder="Re-enter new password"
+      />
+
+      <div className="pt-1">
+        <button
+          type="submit"
+          disabled={saving}
+          className="px-4 py-2 rounded-lg bg-[#0F172A] dark:bg-[#2563EB] hover:bg-slate-800 dark:hover:bg-blue-700 text-white font-semibold disabled:opacity-60"
+        >
+          {saving ? 'Updating...' : 'Update Password'}
+        </button>
+      </div>
     </form>
   );
 };

@@ -804,7 +804,7 @@ export default function App() {
           {activePage === 'recent_activities' && <HistoryView mode="recent" />}
           {activePage === 'history' && <HistoryView mode="history" />}
           {activePage === 'audit_logs' && <HistoryView mode="audit" />}
-          {activePage === 'user_management' && <UsersView />}
+          {activePage === 'user_management' && <UsersView currentUser={user} />}
           {activePage === 'settings' && <SettingsView onUpdated={() => loadWorkspaceMeta({ refreshIdentity: true })} />}
           {activePage === 'help_support' && <HelpView />}
           </Suspense>

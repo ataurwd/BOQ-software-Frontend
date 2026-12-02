@@ -28,6 +28,30 @@
     font-variant-numeric: tabular-nums;
   }
 
+  /* Native modal <dialog> scroll containment & backdrop styling */
+  dialog:modal {
+    overscroll-behavior: contain;
+  }
+
+  dialog::backdrop {
+    background: rgba(15, 23, 42, 0.56);
+    backdrop-filter: blur(2px);
+    overflow: hidden;
+    overscroll-behavior: contain;
+  }
+
+  .visually-hidden {
+    position: absolute;
+    clip-path: inset(50%);
+    overflow: hidden;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    border: 0;
+    white-space: nowrap;
+  }
+
   /* Clean subtle scrollbars across app (no clunky white Windows track/arrows) */
   ::-webkit-scrollbar {
     width: 6px;
