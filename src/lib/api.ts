@@ -1,5 +1,6 @@
 const API_BASE = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
 const LEGACY_TOKEN_STORAGE_KEY = 'boqwiz_auth_token';
+const ACCESS_TOKEN_STORAGE_KEY = 'boqwiz_access_token';
 const COMPANY_STORAGE_KEY = 'boqwiz_company_id';
 
 function clearLegacyTokenStorage() {
@@ -7,6 +8,29 @@ function clearLegacyTokenStorage() {
   try {
     window.localStorage.removeItem(LEGACY_TOKEN_STORAGE_KEY);
     window.sessionStorage.removeItem(LEGACY_TOKEN_STORAGE_KEY);
+  } catch {
+    // Ignore storage access restrictions
+  }
+}
+
+function readAccessToken(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    return window.sessionStorage.getItem(ACCESS_TOKEN_STORAGE_KEY) || null;
+  } catch {
+    return null;
+  }
+}
+
+function writeAccessToken(token: string | null) {
+  inMemoryAccessToken = token || null;
+  if (typeof window === 'undefined') return;
+  try {
+    if (inMemoryAccessToken) {
+      window.sessionStorage.setItem(ACCESS_TOKEN_STORAGE_KEY, inMemoryAccessToken);
+    } else {
+      window.sessionStorage.removeItem(ACCESS_TOKEN_STORAGE_KEY);
+    }
   } catch {
     // Ignore storage access restrictions
   }
@@ -41,21 +65,28 @@ function writeCompanyId(companyId: string | null, persist = true) {
   }
 }
 
-// Immediately purge any legacy JWT persisted in Web Storage
+// Immediately purge any legacy JWT persisted in localStorage
 clearLegacyTokenStorage();
 
-// Keep CSRF token strictly in JS memory (never localStorage); auth relies on HttpOnly cookies
+// Keep CSRF token in JS memory and short-lived access token in tab-scoped sessionStorage
+// (HttpOnly cookies remain primary; Bearer fallback ensures cross-domain cPanel <-> Vercel auth works
+// even when browsers block third-party cookies).
 let inMemoryCsrfToken: string | null = null;
+let inMemoryAccessToken: string | null = readAccessToken();
 let activeCompanyId: string | null = readCompanyId();
 let inflightRefresh: Promise<boolean> | null = null;
 
 export function setSessionContext(opts: {
   csrfToken?: string | null;
+  accessToken?: string | null;
   companyId?: string | null;
   persistCompany?: boolean;
 }) {
   if (opts.csrfToken !== undefined) {
     inMemoryCsrfToken = opts.csrfToken || null;
+  }
+  if (opts.accessToken !== undefined) {
+    writeAccessToken(opts.accessToken || null);
   }
   if (opts.companyId !== undefined) {
     activeCompanyId = opts.companyId || null;
@@ -65,6 +96,7 @@ export function setSessionContext(opts: {
 
 export function clearSessionContext() {
   inMemoryCsrfToken = null;
+  writeAccessToken(null);
   activeCompanyId = null;
   clearLegacyTokenStorage();
   writeCompanyId(null);
@@ -91,6 +123,9 @@ async function attemptSilentRefresh(): Promise<boolean> {
       if (data?.csrfToken) {
         inMemoryCsrfToken = String(data.csrfToken);
       }
+      if (typeof data?.accessToken === 'string' && data.accessToken) {
+        writeAccessToken(data.accessToken);
+      }
       return Boolean(data?.authenticated);
     } catch {
       return false;
@@ -113,6 +148,9 @@ export async function apiFetch<T = any>(
     ...(options.headers as Record<string, string> | undefined),
   };
 
+  if (inMemoryAccessToken && !headers['Authorization'] && !headers['authorization']) {
+    headers['Authorization'] = `Bearer ${inMemoryAccessToken}`;
+  }
   if (inMemoryCsrfToken && !['GET', 'HEAD', 'OPTIONS'].includes(method)) {
     headers['X-CSRF-Token'] = inMemoryCsrfToken;
   }
@@ -128,7 +166,7 @@ export async function apiFetch<T = any>(
     credentials: 'include',
   });
 
-  // Transparently rotate expired 15-minute access cookie via HttpOnly refresh cookie once
+  // Transparently rotate expired 15-minute access token via HttpOnly refresh cookie once
   const isAuthEndpoint = path.startsWith('/api/auth/') || path.startsWith('/api/v1/auth/');
   if (res.status === 401 && _retryAfterRefresh && !isAuthEndpoint) {
     const refreshed = await attemptSilentRefresh();
@@ -140,8 +178,13 @@ export async function apiFetch<T = any>(
   const contentType = res.headers.get('content-type') || '';
   const data = contentType.includes('application/json') ? await res.json() : await res.text();
 
-  if (res.ok && typeof data === 'object' && data && typeof (data as any).csrfToken === 'string') {
-    inMemoryCsrfToken = (data as any).csrfToken;
+  if (res.ok && typeof data === 'object' && data) {
+    if (typeof (data as any).csrfToken === 'string') {
+      inMemoryCsrfToken = (data as any).csrfToken;
+    }
+    if (typeof (data as any).accessToken === 'string' && (data as any).accessToken) {
+      writeAccessToken((data as any).accessToken);
+    }
   }
 
   if (!res.ok) {

@@ -257,6 +257,7 @@ export default function App() {
         if (session?.authenticated) {
           setSessionContext({
             csrfToken: session.csrfToken,
+            ...(session.accessToken ? { accessToken: session.accessToken } : {}),
             companyId: session.company?.id,
           });
           setUser(session.user);
@@ -278,6 +279,7 @@ export default function App() {
   const handleAuthenticated = async (payload: any) => {
     setSessionContext({
       csrfToken: payload.csrfToken,
+      ...(payload.accessToken ? { accessToken: payload.accessToken } : {}),
       companyId: payload.company?.id || payload.companyId,
     });
     setUser(payload.user);

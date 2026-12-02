@@ -1,11 +1,17 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
-import { defineConfig } from 'vite';
+import { defineConfig, loadEnv } from 'vite';
 
-export default defineConfig(() => {
+export default defineConfig(({ mode }) => {
   const rootDir = import.meta.dirname;
-  const apiTarget = process.env.VITE_API_URL || 'http://localhost:5000';
+  const env = loadEnv(mode, rootDir, '');
+  const apiTarget = (
+    env.API_PROXY_TARGET ||
+    env.VITE_API_URL ||
+    'https://boq-software-backend.vercel.app'
+  ).replace(/\/+$/, '');
+  const isRemoteHttps = apiTarget.startsWith('https://');
 
   return {
     plugins: [react(), tailwindcss()],
@@ -41,6 +47,28 @@ export default defineConfig(() => {
         '/api': {
           target: apiTarget,
           changeOrigin: true,
+          secure: true,
+          configure: (proxy) => {
+            if (!isRemoteHttps) return;
+            proxy.on('proxyReq', (proxyReq) => {
+              // Keep dev-proxied requests same-origin with the remote backend
+              proxyReq.removeHeader('origin');
+              proxyReq.setHeader('referer', `${apiTarget}/`);
+              proxyReq.setHeader('sec-fetch-site', 'same-origin');
+            });
+            proxy.on('proxyRes', (proxyRes) => {
+              const setCookie = proxyRes.headers['set-cookie'];
+              if (Array.isArray(setCookie)) {
+                proxyRes.headers['set-cookie'] = setCookie.map((cookie) =>
+                  cookie
+                    .replace(/;\s*Domain=[^;]+/gi, '')
+                    .replace(/;\s*SameSite=None/gi, '; SameSite=Lax')
+                    .replace(/;\s*Partitioned/gi, '')
+                    .replace(/;\s*Secure/gi, '')
+                );
+              }
+            });
+          },
         },
       },
       hmr: process.env.DISABLE_HMR !== 'true',
