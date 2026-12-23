@@ -30,6 +30,7 @@ import {
   ProposalLineItem,
   calculateArchitecturalItem,
   calculateProposalFinancials,
+  computeSectionSubtotals,
   downloadArchitecturalProposalPdf,
   formatNumberEN,
   printArchitecturalProposal,
@@ -299,6 +300,14 @@ export const ArchitecturalBoqBuilder: React.FC<ArchitecturalBoqBuilderProps> = (
     [items, doc.discountType, doc.discountValue]
   );
 
+  const { sectionByStartIndex, sectionByEndIndex } = useMemo(() => {
+    const summaries = computeSectionSubtotals(items);
+    return {
+      sectionByStartIndex: new Map(summaries.map((s) => [s.sectionIndex, s])),
+      sectionByEndIndex: new Map(summaries.map((s) => [s.endIndex, s])),
+    };
+  }, [items]);
+
   const liveDoc: ArchitecturalBoqDocument = useMemo(
     () => ({
       ...doc,
@@ -362,6 +371,14 @@ export const ArchitecturalBoqBuilder: React.FC<ArchitecturalBoqBuilderProps> = (
 
   const handleAddRow = (isSection = false) => {
     setItems((prev) => [...prev, makeBlankItem(isSection)]);
+  };
+
+  const handleInsertItemAt = (insertIndex: number) => {
+    setItems((prev) => {
+      const copy = [...prev];
+      copy.splice(insertIndex, 0, makeBlankItem(false));
+      return copy;
+    });
   };
 
   const handleDeleteRow = (localId: string) => {
@@ -851,7 +868,10 @@ export const ArchitecturalBoqBuilder: React.FC<ArchitecturalBoqBuilderProps> = (
           <div>
             <div className="flex items-center gap-2">
               <Table2 className="w-4 h-4 text-[#00684a]" />
-              <h3 className="font-display font-bold text-sm text-slate-900 dark:text-white">
+              <h3
+                id="boq-estimation-table-heading"
+                className="font-display font-bold text-sm text-slate-900 dark:text-white"
+              >
                 COST ESTIMATION OF INTERIOR DECORATION WORKS
               </h3>
             </div>
@@ -891,232 +911,278 @@ export const ArchitecturalBoqBuilder: React.FC<ArchitecturalBoqBuilderProps> = (
           </div>
         </div>
 
-        <div className="overflow-x-auto">
+        <div
+          tabIndex={0}
+          role="region"
+          aria-labelledby="boq-estimation-table-heading"
+          className="overflow-x-auto focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00684a]/40"
+        >
           <table className="w-full text-left border-collapse text-xs min-w-[960px]">
             <thead>
               <tr className="bg-slate-50 dark:bg-slate-800/70 border-b border-slate-200 dark:border-slate-800 text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
-                <th className="py-3 px-2.5 text-center w-14">Sl.</th>
-                <th className="py-3 px-2.5 min-w-[290px]">
+                <th scope="col" className="py-3 px-2.5 text-center w-14">Sl.</th>
+                <th scope="col" className="py-3 px-2.5 min-w-[290px]">
                   Description (Item, Sizes &amp; Materials) <span className="text-red-500">*</span>
                 </th>
-                <th className="py-3 px-2 text-center w-24">Height</th>
-                <th className="py-3 px-2 text-center w-24">Width</th>
-                <th className="py-3 px-2 text-center w-20">Qty</th>
-                <th className="py-3 px-2 text-right w-28">Sft</th>
-                <th className="py-3 px-2 text-right w-32">Per Sft</th>
-                <th className="py-3 px-2 text-right w-36">Amount</th>
-                <th className="py-3 px-2 text-center w-14"></th>
+                <th scope="col" className="py-3 px-2 text-center w-24">Height</th>
+                <th scope="col" className="py-3 px-2 text-center w-24">Width</th>
+                <th scope="col" className="py-3 px-2 text-center w-20">Qty</th>
+                <th scope="col" className="py-3 px-2 text-right w-28">Sft</th>
+                <th scope="col" className="py-3 px-2 text-right w-32">Per Sft</th>
+                <th scope="col" className="py-3 px-2 text-right w-36">Amount</th>
+                <th scope="col" className="py-3 px-2 text-center w-14">
+                  <span className="visually-hidden">Actions</span>
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {items.map((item, idx) => (
-                <tr
-                  key={item.localId}
-                  className={
-                    item.isSection
-                      ? 'bg-slate-50 dark:bg-slate-800/60 border-y-2 border-slate-300 dark:border-slate-700'
-                      : 'hover:bg-slate-50/70 dark:hover:bg-slate-800/30 transition-colors'
-                  }
-                >
-                  <td className="py-2.5 px-2 text-center align-top pt-3">
-                    <div className="flex flex-col items-center gap-1">
-                      <span className="inline-flex items-center justify-center w-7 h-7 rounded-md bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-600 dark:text-slate-300">
-                        {String(idx + 1).padStart(2, '0')}
-                      </span>
-                      <div className="flex items-center gap-0.5 text-slate-400">
-                        <button
-                          type="button"
-                          onClick={() => handleMoveRow(idx, -1)}
-                          disabled={idx === 0}
-                          className="p-0.5 hover:text-slate-700 disabled:opacity-25"
-                          title="Move Up"
-                        >
-                          <ArrowUp className="w-3 h-3" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleMoveRow(idx, 1)}
-                          disabled={idx === items.length - 1}
-                          className="p-0.5 hover:text-slate-700 disabled:opacity-25"
-                          title="Move Down"
-                        >
-                          <ArrowDown className="w-3 h-3" />
-                        </button>
-                      </div>
-                    </div>
-                  </td>
-
-                  <td className="py-2.5 px-2.5 align-top space-y-1.5">
-                    <input
-                      required
-                      value={item.itemName}
-                      onChange={(e) => updateItemRow(item.localId, { itemName: e.target.value })}
-                      placeholder={
-                        item.isSection
-                          ? 'Section / Room Header (e.g. Child Room, Living Area)'
-                          : 'Item Title (e.g. Master Bed Cabinet)'
-                      }
+              {items.map((item, idx) => {
+                const sectionStart = item.isSection ? sectionByStartIndex.get(idx) : undefined;
+                const sectionEnd = sectionByEndIndex.get(idx);
+                return (
+                  <React.Fragment key={item.localId}>
+                    <tr
                       className={
                         item.isSection
-                          ? 'w-full px-2.5 py-2 rounded-md border border-slate-400 dark:border-slate-600 bg-white dark:bg-slate-900 font-bold text-sm text-slate-900 dark:text-white focus:outline-none focus:border-[#00684a]'
-                          : 'w-full px-2.5 py-1.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-semibold text-[13px] text-slate-900 dark:text-white focus:outline-none focus:border-[#00684a]'
+                          ? 'bg-slate-50 dark:bg-slate-800/60 border-y-2 border-slate-300 dark:border-slate-700'
+                          : 'hover:bg-slate-50/70 dark:hover:bg-slate-800/30 transition-colors'
                       }
-                    />
-                    {!item.isSection && (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                        <textarea
-                          rows={2}
-                          value={item.itemDescription}
-                          onChange={(e) =>
-                            updateItemRow(item.localId, { itemDescription: e.target.value })
+                    >
+                      <td className="py-2.5 px-2 text-center align-top pt-3">
+                        <div className="flex flex-col items-center gap-1">
+                          <span className="inline-flex items-center justify-center w-7 h-7 rounded-md bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-600 dark:text-slate-300">
+                            {String(idx + 1).padStart(2, '0')}
+                          </span>
+                          <div className="flex items-center gap-0.5 text-slate-400">
+                            <button
+                              type="button"
+                              onClick={() => handleMoveRow(idx, -1)}
+                              disabled={idx === 0}
+                              className="p-0.5 hover:text-slate-700 disabled:opacity-25"
+                              title="Move Up"
+                            >
+                              <ArrowUp className="w-3 h-3" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleMoveRow(idx, 1)}
+                              disabled={idx === items.length - 1}
+                              className="p-0.5 hover:text-slate-700 disabled:opacity-25"
+                              title="Move Down"
+                            >
+                              <ArrowDown className="w-3 h-3" />
+                            </button>
+                          </div>
+                        </div>
+                      </td>
+
+                      <td className="py-2.5 px-2.5 align-top space-y-1.5">
+                        <input
+                          required
+                          value={item.itemName}
+                          onChange={(e) => updateItemRow(item.localId, { itemName: e.target.value })}
+                          placeholder={
+                            item.isSection
+                              ? 'Section / Room Header (e.g. Child Room, Living Area)'
+                              : 'Item Title (e.g. Master Bed Cabinet)'
                           }
-                          placeholder={'Sizes / Breakdown (e.g. Size 3\'6" x 2\'6")'}
-                          className="w-full px-2 py-1.5 text-[11.5px] leading-snug rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 focus:outline-none focus:border-[#00684a]"
-                        />
-                        <textarea
-                          rows={2}
-                          value={item.materialSpec}
-                          onChange={(e) =>
-                            updateItemRow(item.localId, { materialSpec: e.target.value })
+                          className={
+                            item.isSection
+                              ? 'w-full px-2.5 py-2 rounded-md border border-slate-400 dark:border-slate-600 bg-white dark:bg-slate-900 font-bold text-sm text-slate-900 dark:text-white focus:outline-none focus:border-[#00684a]'
+                              : 'w-full px-2.5 py-1.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-semibold text-[13px] text-slate-900 dark:text-white focus:outline-none focus:border-[#00684a]'
                           }
-                          placeholder="Materials / Specs (e.g. Acrylic Sheet, 18mm Gorjon Board)"
-                          className="w-full px-2 py-1.5 text-[11.5px] leading-snug rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 focus:outline-none focus:border-[#00684a]"
                         />
-                      </div>
+                        {!item.isSection && (
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <textarea
+                              rows={2}
+                              value={item.itemDescription}
+                              onChange={(e) =>
+                                updateItemRow(item.localId, { itemDescription: e.target.value })
+                              }
+                              placeholder={'Sizes / Breakdown (e.g. Size 3\'6" x 2\'6")'}
+                              className="w-full px-2 py-1.5 text-[11.5px] leading-snug rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 focus:outline-none focus:border-[#00684a]"
+                            />
+                            <textarea
+                              rows={2}
+                              value={item.materialSpec}
+                              onChange={(e) =>
+                                updateItemRow(item.localId, { materialSpec: e.target.value })
+                              }
+                              placeholder="Materials / Specs (e.g. Acrylic Sheet, 18mm Gorjon Board)"
+                              className="w-full px-2 py-1.5 text-[11.5px] leading-snug rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 focus:outline-none focus:border-[#00684a]"
+                            />
+                          </div>
+                        )}
+                      </td>
+
+                      {item.isSection ? (
+                        <td
+                          colSpan={6}
+                          className="py-3 px-4 align-middle text-slate-500 dark:text-slate-400 text-[11.5px] font-semibold italic"
+                        >
+                          {sectionStart && sectionStart.itemCount > 0
+                            ? `Section Header · ${sectionStart.itemCount} ${sectionStart.itemCount === 1 ? 'item' : 'items'} in this section`
+                            : 'Section Header · Add items below to calculate section total'}
+                        </td>
+                      ) : (
+                        <>
+                          <td className="py-2.5 px-1.5 align-top">
+                            <input
+                              inputMode="decimal"
+                              value={item.height}
+                              onChange={(e) =>
+                                updateItemRow(
+                                  item.localId,
+                                  { height: sanitizeArchitecturalDimensionInput(e.target.value) },
+                                  'height'
+                                )
+                              }
+                              onBlur={() => {
+                                if (item.height.endsWith('.')) {
+                                  updateItemRow(item.localId, { height: item.height.slice(0, -1) }, 'height');
+                                }
+                              }}
+                              placeholder="0"
+                              className="w-full h-10 px-2 text-center font-semibold text-sm tabular-nums rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 focus:outline-none focus:border-[#00684a]"
+                            />
+                          </td>
+                          <td className="py-2.5 px-1.5 align-top">
+                            <input
+                              inputMode="decimal"
+                              value={item.width}
+                              onChange={(e) =>
+                                updateItemRow(
+                                  item.localId,
+                                  { width: sanitizeArchitecturalDimensionInput(e.target.value) },
+                                  'width'
+                                )
+                              }
+                              onBlur={() => {
+                                if (item.width.endsWith('.')) {
+                                  updateItemRow(item.localId, { width: item.width.slice(0, -1) }, 'width');
+                                }
+                              }}
+                              placeholder="0"
+                              className="w-full h-10 px-2 text-center font-semibold text-sm tabular-nums rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 focus:outline-none focus:border-[#00684a]"
+                            />
+                          </td>
+                          <td className="py-2.5 px-1.5 align-top">
+                            <input
+                              type="number"
+                              step="1"
+                              min="1"
+                              value={item.quantity}
+                              onChange={(e) =>
+                                updateItemRow(
+                                  item.localId,
+                                  { quantity: Math.max(1, Number(e.target.value) || 1) },
+                                  'quantity'
+                                )
+                              }
+                              className="w-full h-10 px-2 text-center font-semibold text-sm tabular-nums rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 focus:outline-none focus:border-[#00684a]"
+                            />
+                          </td>
+                          <td className="py-2.5 px-1.5 align-top">
+                            <input
+                              type="number"
+                              step="0.01"
+                              min="0"
+                              value={item.sqft > 0 ? item.sqft : ''}
+                              onChange={(e) =>
+                                updateItemRow(
+                                  item.localId,
+                                  { sqft: Number(e.target.value) || 0 },
+                                  'sqft'
+                                )
+                              }
+                              placeholder="0"
+                              className="w-full h-10 px-2.5 text-right font-bold text-sm tabular-nums rounded-md border border-sky-200 dark:border-sky-800 bg-sky-50 dark:bg-sky-950/30 text-sky-700 dark:text-sky-300 focus:outline-none focus:border-[#00684a]"
+                            />
+                          </td>
+                          <td className="py-2.5 px-1.5 align-top">
+                            <input
+                              type="number"
+                              step="0.01"
+                              min="0"
+                              value={item.rate > 0 ? item.rate : ''}
+                              onChange={(e) =>
+                                updateItemRow(
+                                  item.localId,
+                                  { rate: Number(e.target.value) || 0 },
+                                  'rate'
+                                )
+                              }
+                              placeholder="0"
+                              className="w-full h-10 px-2.5 text-right font-semibold text-sm tabular-nums rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 focus:outline-none focus:border-[#00684a]"
+                            />
+                          </td>
+                          <td className="py-2.5 px-1.5 align-top">
+                            <input
+                              type="number"
+                              step="0.01"
+                              min="0"
+                              value={item.totalPrice > 0 ? item.totalPrice : ''}
+                              onChange={(e) =>
+                                updateItemRow(
+                                  item.localId,
+                                  { totalPrice: Number(e.target.value) || 0 },
+                                  'totalPrice'
+                                )
+                              }
+                              placeholder="0"
+                              className="w-full h-10 px-2.5 text-right font-bold text-sm tabular-nums rounded-md border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:border-[#00684a]"
+                            />
+                          </td>
+                        </>
+                      )}
+
+                      <td className="py-2.5 px-2 text-center align-top pt-3">
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteRow(item.localId)}
+                          title={item.isSection ? 'Delete Section' : 'Delete Row'}
+                          className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </td>
+                    </tr>
+
+                    {sectionEnd && (
+                      <tr className="bg-emerald-50/70 dark:bg-emerald-950/30 border-t border-emerald-200 dark:border-emerald-800/70 border-b-2">
+                        <td colSpan={7} className="py-2.5 px-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <button
+                              type="button"
+                              onClick={() => handleInsertItemAt(idx + 1)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800 text-[11px] font-semibold text-[#00684a] dark:text-emerald-300 hover:bg-emerald-100/70 dark:hover:bg-emerald-900/40 transition-colors"
+                            >
+                              <Plus className="w-3 h-3" />
+                              <span>Add Item to Section</span>
+                            </button>
+                            <div className="flex items-center gap-2 ml-auto">
+                              <span className="px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-900/60 text-[10.5px] font-semibold text-emerald-800 dark:text-emerald-200">
+                                {sectionEnd.itemCount}{' '}
+                                {sectionEnd.itemCount === 1 ? 'item' : 'items'}
+                              </span>
+                              <span className="font-display font-bold text-xs text-slate-800 dark:text-slate-100">
+                                {sectionEnd.sectionName.trim()
+                                  ? `Total — ${sectionEnd.sectionName.trim()}`
+                                  : 'Section Total'}
+                              </span>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="py-2.5 px-2.5 text-right font-display font-extrabold text-sm tabular-nums text-[#00684a] dark:text-emerald-300 whitespace-nowrap">
+                          {cur} {formatNumberEN(sectionEnd.totalAmount, true)}
+                        </td>
+                        <td className="py-2.5 px-2" />
+                      </tr>
                     )}
-                  </td>
-
-                  {item.isSection ? (
-                    <td
-                      colSpan={6}
-                      className="py-3 px-4 align-middle text-slate-500 dark:text-slate-400 text-[11.5px] font-semibold italic"
-                    >
-                      Section Header row (No cost calculation)
-                    </td>
-                  ) : (
-                    <>
-                      <td className="py-2.5 px-1.5 align-top">
-                        <input
-                          inputMode="decimal"
-                          value={item.height}
-                          onChange={(e) =>
-                            updateItemRow(
-                              item.localId,
-                              { height: sanitizeArchitecturalDimensionInput(e.target.value) },
-                              'height'
-                            )
-                          }
-                          onBlur={() => {
-                            if (item.height.endsWith('.')) {
-                              updateItemRow(item.localId, { height: item.height.slice(0, -1) }, 'height');
-                            }
-                          }}
-                          placeholder="0"
-                          className="w-full h-10 px-2 text-center font-semibold text-sm tabular-nums rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 focus:outline-none focus:border-[#00684a]"
-                        />
-                      </td>
-                      <td className="py-2.5 px-1.5 align-top">
-                        <input
-                          inputMode="decimal"
-                          value={item.width}
-                          onChange={(e) =>
-                            updateItemRow(
-                              item.localId,
-                              { width: sanitizeArchitecturalDimensionInput(e.target.value) },
-                              'width'
-                            )
-                          }
-                          onBlur={() => {
-                            if (item.width.endsWith('.')) {
-                              updateItemRow(item.localId, { width: item.width.slice(0, -1) }, 'width');
-                            }
-                          }}
-                          placeholder="0"
-                          className="w-full h-10 px-2 text-center font-semibold text-sm tabular-nums rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 focus:outline-none focus:border-[#00684a]"
-                        />
-                      </td>
-                      <td className="py-2.5 px-1.5 align-top">
-                        <input
-                          type="number"
-                          step="1"
-                          min="1"
-                          value={item.quantity}
-                          onChange={(e) =>
-                            updateItemRow(
-                              item.localId,
-                              { quantity: Math.max(1, Number(e.target.value) || 1) },
-                              'quantity'
-                            )
-                          }
-                          className="w-full h-10 px-2 text-center font-semibold text-sm tabular-nums rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 focus:outline-none focus:border-[#00684a]"
-                        />
-                      </td>
-                      <td className="py-2.5 px-1.5 align-top">
-                        <input
-                          type="number"
-                          step="0.01"
-                          min="0"
-                          value={item.sqft > 0 ? item.sqft : ''}
-                          onChange={(e) =>
-                            updateItemRow(
-                              item.localId,
-                              { sqft: Number(e.target.value) || 0 },
-                              'sqft'
-                            )
-                          }
-                          placeholder="0"
-                          className="w-full h-10 px-2.5 text-right font-bold text-sm tabular-nums rounded-md border border-sky-200 dark:border-sky-800 bg-sky-50 dark:bg-sky-950/30 text-sky-700 dark:text-sky-300 focus:outline-none focus:border-[#00684a]"
-                        />
-                      </td>
-                      <td className="py-2.5 px-1.5 align-top">
-                        <input
-                          type="number"
-                          step="0.01"
-                          min="0"
-                          value={item.rate > 0 ? item.rate : ''}
-                          onChange={(e) =>
-                            updateItemRow(
-                              item.localId,
-                              { rate: Number(e.target.value) || 0 },
-                              'rate'
-                            )
-                          }
-                          placeholder="0"
-                          className="w-full h-10 px-2.5 text-right font-semibold text-sm tabular-nums rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 focus:outline-none focus:border-[#00684a]"
-                        />
-                      </td>
-                      <td className="py-2.5 px-1.5 align-top">
-                        <input
-                          type="number"
-                          step="0.01"
-                          min="0"
-                          value={item.totalPrice > 0 ? item.totalPrice : ''}
-                          onChange={(e) =>
-                            updateItemRow(
-                              item.localId,
-                              { totalPrice: Number(e.target.value) || 0 },
-                              'totalPrice'
-                            )
-                          }
-                          placeholder="0"
-                          className="w-full h-10 px-2.5 text-right font-bold text-sm tabular-nums rounded-md border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:border-[#00684a]"
-                        />
-                      </td>
-                    </>
-                  )}
-
-                  <td className="py-2.5 px-2 text-center align-top pt-3">
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteRow(item.localId)}
-                      title={item.isSection ? 'Delete Section' : 'Delete Row'}
-                      className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </td>
-                </tr>
-              ))}
+                  </React.Fragment>
+                );
+              })}
             </tbody>
           </table>
         </div>

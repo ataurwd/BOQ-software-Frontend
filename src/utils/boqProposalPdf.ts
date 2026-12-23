@@ -161,6 +161,54 @@ export function calculateArchitecturalItem(
   };
 }
 
+export interface BoqSectionSummary {
+  sectionLocalId: string;
+  sectionIndex: number;
+  endIndex: number;
+  sectionName: string;
+  itemCount: number;
+  totalSqft: number;
+  totalAmount: number;
+}
+
+/**
+ * Computes per-section item counts, total SFT, and total amounts for every section header row.
+ * Each summary records `endIndex` — the index in `items` immediately after which that section's
+ * subtotal row should be rendered.
+ */
+export function computeSectionSubtotals(items: ProposalLineItem[]): BoqSectionSummary[] {
+  const summaries: BoqSectionSummary[] = [];
+  let current: BoqSectionSummary | null = null;
+
+  for (let i = 0; i < items.length; i++) {
+    const row = items[i];
+    if (row.isSection) {
+      if (current) {
+        summaries.push(current);
+      }
+      current = {
+        sectionLocalId: row.localId,
+        sectionIndex: i,
+        endIndex: i,
+        sectionName: row.itemName || '',
+        itemCount: 0,
+        totalSqft: 0,
+        totalAmount: 0,
+      };
+    } else if (current) {
+      current.endIndex = i;
+      current.itemCount += 1;
+      current.totalSqft = round2(current.totalSqft + (Number(row.sqft) || 0));
+      current.totalAmount = round2(current.totalAmount + (Number(row.totalPrice) || 0));
+    }
+  }
+
+  if (current) {
+    summaries.push(current);
+  }
+  return summaries;
+}
+
 export function calculateProposalFinancials(
   items: ProposalLineItem[],
   discountType: 'fixed' | 'percentage',
@@ -235,9 +283,31 @@ export function buildProposalHtml(
     .map((l) => l.trim())
     .filter(Boolean);
 
+  const sectionByEndIndex = new Map(
+    computeSectionSubtotals(items).map((summary) => [summary.endIndex, summary])
+  );
+
   let serial = 1;
   const rowsHtml = items
-    .map((it) => {
+    .map((it, idx) => {
+      const secSummary = sectionByEndIndex.get(idx);
+      const sectionSubtotalHtml =
+        secSummary && secSummary.itemCount > 0
+          ? `
+          <tr class="sm-section-subtotal-row">
+            <td colspan="4" style="text-align:right;font-weight:700;">
+              ${escapeHtml(
+                secSummary.sectionName.trim()
+                  ? `Total — ${secSummary.sectionName.trim()}`
+                  : 'Section Total'
+              )}
+            </td>
+            <td class="sm-col-amount" style="text-align:right;font-weight:700;">${escapeHtml(
+              formatNumberEN(secSummary.totalAmount)
+            )}</td>
+          </tr>`
+          : '';
+
       if (it.isSection) {
         return `
           <tr class="sm-section-row">
@@ -246,7 +316,7 @@ export function buildProposalHtml(
             <td class="sm-col-sft"></td>
             <td class="sm-col-rate"></td>
             <td class="sm-col-amount"></td>
-          </tr>`;
+          </tr>${sectionSubtotalHtml}`;
       }
       const slDisplay = String(serial++).padStart(2, '0');
       const sftDisplay = Number(it.sqft) > 0 ? formatNumberEN(Number(it.sqft)) : '';
@@ -270,7 +340,7 @@ export function buildProposalHtml(
           <td class="sm-col-amount" style="text-align:right;vertical-align:top;font-weight:600;">${escapeHtml(
             amountDisplay
           )}</td>
-        </tr>`;
+        </tr>${sectionSubtotalHtml}`;
     })
     .join('\n');
 
@@ -341,6 +411,7 @@ export function buildProposalHtml(
     .sm-item-sizes, .sm-item-materials { font-size: 8pt; color: #222; line-height: 1.3; margin-bottom: 2px; }
     .sm-section-row td { background: #fff; padding: 5px 7px; border: 1px solid #000; }
     .sm-section-title-cell { font-weight: 700; font-size: 9pt; }
+    .sm-section-subtotal-row td { background: #f3f4f6; padding: 5px 7px; border: 1px solid #000; font-weight: 700; }
     .sm-total-sub-row td, .sm-grand-total-row td { padding: 5px 7px; border: 1px solid #000; }
     .sm-grand-total-row td { font-weight: 800; }
     .sm-conditions-block { margin-top: 16px; position: relative; z-index: 2; page-break-inside: avoid; break-inside: avoid; }
@@ -679,9 +750,14 @@ export async function downloadArchitecturalProposalPdf(
   pdf.text('COST ESTIMATION OF INTERIOR DECORATION WORKS', pageWidth / 2, y, { align: 'center' });
   y += 4;
 
+  const sectionByEndIndex = new Map(
+    computeSectionSubtotals(items).map((summary) => [summary.endIndex, summary])
+  );
+
   let serial = 1;
   const tableBody: any[] = [];
-  for (const it of items) {
+  for (let idx = 0; idx < items.length; idx++) {
+    const it = items[idx];
     if (it.isSection) {
       tableBody.push([
         { content: '', styles: { fontStyle: 'bold' } },
@@ -690,20 +766,37 @@ export async function downloadArchitecturalProposalPdf(
         '',
         '',
       ]);
-      continue;
-    }
-    const sl = String(serial++).padStart(2, '0');
-    const descParts = [it.itemName || ''];
-    if (it.itemDescription?.trim()) descParts.push(it.itemDescription.trim());
-    if (it.materialSpec?.trim()) descParts.push(`Materials: ${it.materialSpec.trim()}`);
+    } else {
+      const sl = String(serial++).padStart(2, '0');
+      const descParts = [it.itemName || ''];
+      if (it.itemDescription?.trim()) descParts.push(it.itemDescription.trim());
+      if (it.materialSpec?.trim()) descParts.push(`Materials: ${it.materialSpec.trim()}`);
 
-    tableBody.push([
-      sl,
-      descParts.join('\n'),
-      Number(it.sqft) > 0 ? formatNumberEN(Number(it.sqft)) : '',
-      Number(it.rate) > 0 ? formatNumberEN(Number(it.rate)) : '',
-      Number(it.totalPrice) > 0 ? formatNumberEN(Number(it.totalPrice)) : '',
-    ]);
+      tableBody.push([
+        sl,
+        descParts.join('\n'),
+        Number(it.sqft) > 0 ? formatNumberEN(Number(it.sqft)) : '',
+        Number(it.rate) > 0 ? formatNumberEN(Number(it.rate)) : '',
+        Number(it.totalPrice) > 0 ? formatNumberEN(Number(it.totalPrice)) : '',
+      ]);
+    }
+
+    const secSummary = sectionByEndIndex.get(idx);
+    if (secSummary && secSummary.itemCount > 0) {
+      tableBody.push([
+        {
+          content: secSummary.sectionName.trim()
+            ? `Total — ${secSummary.sectionName.trim()}`
+            : 'Section Total',
+          colSpan: 4,
+          styles: { halign: 'right', fontStyle: 'bold', fillColor: [243, 244, 246] },
+        },
+        {
+          content: formatNumberEN(secSummary.totalAmount),
+          styles: { halign: 'right', fontStyle: 'bold', fillColor: [243, 244, 246] },
+        },
+      ]);
+    }
   }
 
   if (docData.discountAmount > 0) {
